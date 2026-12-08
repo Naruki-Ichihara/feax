@@ -1,8 +1,7 @@
 """
 3D Anisotropic Topology Optimization (cantilever beam).
 
-3-D extension of ``anisotropic_topology_optimization.py``: simultaneous
-optimisation of density and 3-D fibre orientation tensor on a TET4
+Simultaneous optimisation of density and 3-D fibre orientation tensor on a TET4
 cantilever box, using the geometry / BCs / mesh of
 ``topology_optimization_adaptive.py``.
 

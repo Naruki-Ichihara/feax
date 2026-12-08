@@ -22,9 +22,8 @@ structured-grid solvers index arithmetic. Differentiating one of these calls
 w.r.t. ``points`` raises rather than returning a wrong gradient.
 
 For shape sensitivity with feax, keep the grid fixed and let the SDF move
-through the material weight instead -- see
-``examples/experimental/sdf_shape_optimization.py``, which is the same geometry
-source with the derivative taken somewhere feax can honestly provide it.
+through the material weight instead: the same geometry source, with the
+derivative taken somewhere feax can honestly provide it.
 
 The two ABI conventions this relies on, both shared with feax:
 

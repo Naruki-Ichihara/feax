@@ -21,7 +21,7 @@ iterates, asymptotes) kept on the FULL grid, so the band may change size freely;
 select it in :func:`run_narrowband_multires` with ``update=&quot;mma&quot;``. For general
 objectives/constraints on a fixed mesh use :func:`feax.gene.optimizer.run`.
 
-Usage (see ``examples/advance/high_reso_topopt.py``)::
+Usage::
 
     from feax.experimental import NarrowBandCMG, run_narrowband_multires
 

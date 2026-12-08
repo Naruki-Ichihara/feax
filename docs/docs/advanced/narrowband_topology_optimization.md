@@ -318,7 +318,7 @@ The remaining bottleneck of a single-resolution loop is the **exploration phase*
 2. Seed each finer level by trilinearly upsampling the coarser density
 3. Run every finer level with `grid_update_start=0`, so it **never** solves the full grid — its peak is the band, not the domain
 
-This moves the resolution ceiling from O(domain) to O(band) — the giga-voxel enabler. Condensed from `examples/advance/high_reso_topopt.py` (a 1200×300×300 cantilever, 108M cells / 327M DOF):
+This moves the resolution ceiling from O(domain) to O(band) — the giga-voxel enabler. A condensed driver for a 1200×300×300 cantilever (108M cells / 327M DOF):
 
 ```python
 import numpy as onp
@@ -366,7 +366,6 @@ rho = res["x"]              # (NELX, NELY, NELZ) final density grid
 - **Recompile amortization (`jit_after`, `bucket`)** — a band that moves every iteration would trigger a recompile per iteration under `jax.jit`. The schedule in `run_narrowband_oc` is deliberately simple: eager while the band moves (no compilation), `jit=True` from iteration `jit_after` once the band has settled; a coarser `bucket` absorbs small size flicker in the jitted tail at the cost of padding.
 - **MG-friendly dims** — use `StructuredGrid.fit(..., align=8)` (or pick dims divisible by powers of two) so `auto_levels` can build a deep hierarchy; arbitrary (including odd) sizes still coarsen via ceil-halving, but aligned dims coarsen cleanly.
 - **cuDSS vs. Krylov coarse solve** — the default cuDSS coarsest-level factorization (via spineax) is factor-once/solve-many and fastest on GPU; pass `fe.KrylovSolverOptions(...)` for a fully matrix-free fallback without the spineax/cuDSS dependency.
-- **Recovering a mesh** — `fe.NarrowBand(grid, active)` materializes the band as an explicit HEX8 `Mesh` sharing the cmg node ordering (`band.node_map` equals `levels[0]["nodes"]`), so the cmg displacement maps onto it directly for VTU export or verification against a FEAX-assembled operator (see `examples/basic/lattice_spgrid_cmg.py`).
 
 ## Summary
 
@@ -387,9 +386,6 @@ rho = res["x"]              # (NELX, NELY, NELZ) final density grid
 ## Further Reading
 
 - [Adaptive Topology Optimization](adaptive_topology_optimization.md) - MMA-based topopt on unstructured meshes
-- `examples/advance/high_reso_topopt.py` - The flagship: multires bootstrap + moving band + OC + cuDSS coarse solve
-- `examples/basic/lattice_spgrid_cmg.py` - Arbitrary lattice → spgrid → NarrowBandCMG → recovered mesh
-- `examples/advance/narrowband_lattice_homogenization.py` - Narrow band with periodic boundary conditions
 - [API: spgrid](../api/reference/feax/spgrid.md) - `StructuredGrid`, `SparseDesign`, `voxelize_mesh`
 - [API: narrowband](../api/reference/feax/narrowband.md) - `NarrowBand`, `SupersetBand`
 - [API: experimental.cmg](../api/reference/feax/experimental/cmg.md) - `NarrowBandCMG`, `ScalarMaterial`, `KernelMaterial`, `build_geometry`
