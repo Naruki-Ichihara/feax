@@ -151,7 +151,7 @@ os.makedirs(out_dir, exist_ok=True)
 def save_vtk(step_idx, u_nodes_np, converged):
     u_3d = u_nodes_np.reshape(-1, 3)
     path = os.path.join(out_dir, f"step_{step_idx:03d}.vtu")
-    fe.save_sol(
+    fe.utils.save_sol(
         mesh, path,
         point_infos=[("displacement", u_3d)],
         cell_infos=[("is_medium", onp.array(is_medium_np))],

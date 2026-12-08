@@ -163,7 +163,7 @@ def save_vtk(step_idx, u_nodes_np, converged):
     detF = compute_element_detF(u_nodes_np)
     tag = "ok" if converged else "FAIL"
     path = os.path.join(out_dir, f"step_{step_idx:03d}_{tag}.vtu")
-    fe.save_sol(
+    fe.utils.save_sol(
         mesh, path,
         point_infos=[("displacement", u_3d)],
         cell_infos=[
