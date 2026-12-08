@@ -281,8 +281,8 @@ also separate the two sizes and reuse factorizations: `share=S` sets the cases
 per shared factorization independently of `chunk=` (the group mean is
 accumulated `chunk` operators at a time), and `batched.factorize(...)` /
 `batched(..., factors=factors)` make the group factorizations once and reuse
-them across iterations. The example
-`examples/advance/batched_topology_optimization_shared_pcg.py` uses this: at
+them across iterations. A batched
+topology optimization (B independent designs, OC) built on this: at
 503k DOF x 100 designs on an A100 40GB, the factorization of the uniform
 initial design, reused throughout, kept CG at ~130 iterations, and 8
 iterations took 1303 s vs 2191 s re-factorizing every evaluation.

@@ -90,7 +90,6 @@ FEAX provides optional dependency groups via `pyproject.toml`:
 | `.[amg]` | `amjax` + `pyamg` | Algebraic multigrid preconditioner (`fe.amg` / `fe.AMGOptions`) |
 | `.[matfree]` | `matfree` | Matrix-free eigensolver utilities (linear buckling) |
 | `.[gmsh]` | `gmsh` | `feax.gene` adaptive remeshing and SDF / density → volume-mesh extraction |
-| `.[cad]` | `cadjoint` (installed from GitHub, not PyPI) | Differentiable CAD front end used as a preprocessor; see `examples/experimental/sdf_shape_optimization.py` |
 | `.[mesh]` | *(empty)* | Kept so `pip install feax[mesh]` keeps working; TetGen is a core dependency now |
 | `.[dev]` | pytest, black, ruff, mypy | Development and testing |
 
@@ -101,7 +100,7 @@ The `cholmod` and `umfpack` direct solvers wrap [scikit-sparse](https://github.c
 To enable `cholmod` / `umfpack`, install the system library first, then the extra:
 
 ```bash
-# Debian / Ubuntu / Google Colab
+# Debian / Ubuntu
 apt-get install -y libsuitesparse-dev
 pip install feax[sksparse]
 ```
@@ -127,7 +126,7 @@ pip install --no-deps lineax spineax
 `feax[cuda13]` (which supplies equinox, jaxtyping, and the cuDSS / cuSPARSE CUDA
 libraries). Installing spineax *without* `--no-deps` reinstalls `jax[cuda13]` and
 upgrades NumPy, which breaks any environment that must keep its existing JAX
-(Docker's NVCR base, Colab).
+(e.g. Docker's NVCR base).
 
 > **Note:** The official PyPI release ships an **x86_64-only** wheel. On other
 > architectures (e.g. `aarch64` / GB10), build from source instead (still
@@ -232,57 +231,6 @@ npm run start          # Start dev server at http://localhost:3000
 cd docs
 npm run build
 ```
-
-## Colab
-
-You can use FEAX in Google Colab notebooks with free GPU/TPU access.
-
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Naruki-Ichihara/feax/blob/main/examples/colab_quickstart.ipynb)
-
-### Basic Setup
-
-In a Colab notebook cell, install system dependencies via the bundled helper script. It mirrors the [Dockerfile](https://github.com/Naruki-Ichihara/feax/blob/main/Dockerfile): installs gmsh + Python bindings, swig, NLopt, BLAS/LAPACK, gmsh runtime libraries, builds SuiteSparse 7.x from source (with `SUITESPARSE_USE_CUDA=OFF` to avoid an `nvcc compute_52` failure on Colab GPU), and installs the `nlopt` Python bindings:
-
-```python
-!curl -fsSL https://raw.githubusercontent.com/Naruki-Ichihara/feax/main/scripts/colab_setup.sh | bash
-!pip install git+https://github.com/Naruki-Ichihara/feax.git
-```
-
-The setup step takes ~5–8 minutes on Colab (one-time, dominated by the SuiteSparse build).
-
-> **Note:** `scikit-sparse` is **not** required — the default `DirectSolverOptions()` auto-selects `cudss` on GPU or `spsolve` on CPU. Once `colab_setup.sh` has run, you can opt in to `cholmod` / `umfpack` with:
->
-> ```python
-> !SUITESPARSE_INCLUDE_DIR=/usr/local/include/suitesparse \
->  SUITESPARSE_LIBRARY_DIR=/usr/local/lib \
->  pip install "feax[sksparse] @ git+https://github.com/Naruki-Ichihara/feax.git"
-> ```
->
-> The `SUITESPARSE_*` env vars point scikit-sparse's setup.py at the source-built SuiteSparse under `/usr/local` — its default search only covers `/usr/include/suitesparse` (the apt path).
-
-### With GPU Support
-
-Colab provides CUDA-enabled GPUs by default. Run the setup script, then install the GPU extras:
-
-```python
-!curl -fsSL https://raw.githubusercontent.com/Naruki-Ichihara/feax/main/scripts/colab_setup.sh | bash
-!SUITESPARSE_INCLUDE_DIR=/usr/local/include/suitesparse \
- SUITESPARSE_LIBRARY_DIR=/usr/local/lib \
- pip install "feax[cuda13,sksparse] @ git+https://github.com/Naruki-Ichihara/feax.git"
-!pip install --no-deps lineax spineax
-
-# Verify GPU is available
-import jax
-print(jax.devices())  # Should show GPU
-```
-
-> **`--no-deps` is required.** A plain `pip install spineax` pulls spineax's
-> declared `jax[cuda13]` dependency, which reinstalls JAX and upgrades NumPy to
-> 2.x — that forces a "You must restart the runtime" and clashes with Colab's
-> NumPy-pinned packages (e.g. `numba` wants `numpy<2.1`). With `--no-deps`, only
-> spineax and its one extra pure-Python dep `lineax` are installed; equinox /
-> jaxtyping / the cuDSS + cuSPARSE libraries come from `feax[cuda13]`. Colab is
-> x86_64, so the prebuilt wheel installs directly (nothing is compiled).
 
 ## Verification
 

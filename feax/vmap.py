@@ -19,6 +19,11 @@ it is, and picks the solve accordingly:
   of their mean (:func:`feax.shared_factor`), or :func:`feax.jacobi` without
   cuDSS. Each case reports its CG iteration count.
 
+A reduced solver (``create_solver(..., projection=P)``, ``u = u0 + P x``:
+periodic cells, rigid ties, ...) is always an lhs batch: the reduced operators
+``PᵀJP`` are formed from the assembled ``J`` on their static pattern and
+solved the same way (see :class:`ReducedStructure`).
+
 A Newton solver is batched the same way: all cases iterate together in one
 traced loop, with one shared factorization of the mean tangent per Newton step
 and a per-case line search (a nonlinear batch is always an lhs batch).
@@ -40,7 +45,8 @@ from .solvers.common import _safe_negate
 from .solvers.options import DirectSolverOptions, KrylovSolverOptions, has_cudss
 from .solvers.preconditioners import AMGPreconditioner, LinearOperator, jacobi, shared_factor
 
-__all__ = ["BatchedSolver", "BatchedSystemSolver", "LinearSystemBatch", "vmap"]
+__all__ = ["BatchedSolver", "BatchedSystemSolver", "LinearSystemBatch", "ReducedStructure",
+           "vmap"]
 
 
 # ---------------------------------------------------------------------------
@@ -130,10 +136,14 @@ class _CsrPattern:
     """
 
     def __init__(self, solver, u0, sample):
+        from .assembler import csr_row_fanin
         self._fallback = None
         if solver.traced_structure is None:
             K0 = solver.assemble(u0, sample)
             self._fallback = (K0.indptr, K0.indices)
+            self.row_fanin = csr_row_fanin(K0.indptr)
+        else:       # the widest row: static, for the atomics-free CSR product (csr_row_sum)
+            self.row_fanin = csr_row_fanin(solver.traced_structure.csr_indptr)
 
     def __call__(self, ts):
         if ts is not None:
@@ -163,19 +173,31 @@ class BatchedSolver:
         self.return_info = return_info
         self._signature = None
 
-    def __call__(self, traced_params, initial_guess=None, traced_structure=None, factors=None):
+    def __call__(self, traced_params, initial_guess=None, traced_structure=None, factors=None,
+                 reduced_load=None):
         """Solve the batch. ``factors`` (from :meth:`factorize`) are the
         group factorizations to precondition with -- no mean is assembled and
-        nothing is factorized; without them each call factorizes its own."""
+        nothing is factorized; without them each call factorizes its own.
+
+        ``reduced_load`` (reduced solvers only), ``(N, n_reduced)``: external
+        forces on the reduced dofs, added to every case's reduced right-hand
+        side -- e.g. a load on the reference node of a rigid coupling (the
+        reduced dofs that ``P`` maps onto many full dofs). Same sign as a
+        physical force; differentiable."""
         from .solution import Solution
         if isinstance(initial_guess, Solution):
             initial_guess = initial_guess.dofs
+        kw = {}
+        if reduced_load is not None:
+            if not getattr(self, "reduced", False):
+                raise ValueError("reduced_load= applies to a reduced (projection=) batch.")
+            kw["reduced_load"] = reduced_load
         if factors is None:
-            U, info = self._fn(traced_params, initial_guess, traced_structure)
+            U, info = self._fn(traced_params, initial_guess, traced_structure, **kw)
         elif self._factorize_fn is None:
             raise ValueError("factors= applies to an lhs CG batch with fe.shared_factor().")
         else:
-            U, info = self._fn(traced_params, initial_guess, traced_structure, factors)
+            U, info = self._fn(traced_params, initial_guess, traced_structure, factors, **kw)
         if self.solver.return_solution:
             U = Solution(U, self.solver.layout)
         return (U, info) if self.return_info else U
@@ -214,6 +236,8 @@ class BatchedSolver:
         from .utils import zero_like_initial_guess
         u0 = zero_like_initial_guess(self.solver.problem, self.solver.bc) if initial_guess is None else initial_guess
         ts = self.solver.traced_structure if traced_structure is None else traced_structure
+        if isinstance(ts, ReducedStructure):
+            ts = ts.full
         tp, front, _ = _to_front(traced_params, _axes_tree(self.in_axes, self.solver.sample_params))
         if self._signature is None:
             # jitted once, with the mesh-sized arrays as arguments; assembled
@@ -354,14 +378,16 @@ def vmap(solver: Solver, in_axes: Any = 0, *, batch: str = "auto",
             "feax.vmap batches the standard traced Newton solver; this solver runs a host "
             "loop (extra_residual_fn, or an AMG preconditioner that rebuilds its hierarchy). "
             "Batch it with jax.vmap.")
-    if solver.projection is not None:
-        raise NotImplementedError("feax.vmap does not support reduced (projection=) solvers yet.")
     if batch not in ("auto", "rhs", "lhs"):
         raise ValueError("batch must be 'auto', 'rhs' or 'lhs'.")
     if chunk is not None and int(chunk) < 1:
         raise ValueError("chunk must be a positive integer.")
     if share is not None and int(share) < 1:
         raise ValueError("share must be a positive integer.")
+    if solver.projection is not None:
+        return _vmap_reduced(solver, in_axes, batch=batch, options=options,
+                             preconditioner=preconditioner, chunk=chunk, share=share,
+                             return_info=return_info)
 
     from .utils import zero_like_initial_guess
     u0_default = zero_like_initial_guess(solver.problem, solver.bc)
@@ -546,6 +572,12 @@ class LinearSystemBatch(NamedTuple):
         them is ``-Σ_k lam_k ⊗ x_k`` on the CSR slots and ``lam``).
     problem, bc : optional
         Passed on to the preconditioner's operator (AMG reads them).
+    row_fanin : int, optional
+        The widest row of the CSR pattern: the static fan-in of the
+        atomics-free matrix-vector product (:func:`feax.assembler.csr_row_sum`).
+        Default: ``pattern.row_fanin`` if it has one, else read from
+        ``pattern(None)`` when that is concrete; without it the product falls
+        back to the slower segmented scan.
     """
     values: Callable
     rhs: Callable
@@ -555,6 +587,21 @@ class LinearSystemBatch(NamedTuple):
     cotangents: Optional[Callable] = None
     problem: Any = None
     bc: Any = None
+    row_fanin: Optional[int] = None
+
+
+def _spec_row_fanin(spec):
+    """Static widest CSR row of a LinearSystemBatch (None if it cannot be known)."""
+    from .assembler import csr_row_fanin
+    if spec.row_fanin is not None:
+        return int(spec.row_fanin)
+    f = getattr(spec.pattern, "row_fanin", None)
+    if f is not None:
+        return int(f)
+    try:
+        return csr_row_fanin(spec.pattern(None)[0])
+    except Exception:
+        return None
 
 
 class _Engine(NamedTuple):
@@ -598,6 +645,7 @@ def _lhs_engine(spec: LinearSystemBatch, front, preconditioner, share, chunk, op
             f"(fe.shared_factor()); {getattr(preconditioner, '__name__', preconditioner)!r} "
             "needs every operator of its group at once (set chunk >= share).")
     tol, atol, maxiter = options.tol, options.atol, options.maxiter
+    row_fanin = _spec_row_fanin(spec)
 
     def _operator(values, ts):
         indptr, indices = spec.pattern(ts)
@@ -606,13 +654,12 @@ def _lhs_engine(spec: LinearSystemBatch, front, preconditioner, share, chunk, op
 
     def _spmv(ts):
         """values (C, nnz) applied to (C*K, n) vectors without replicating them."""
+        from .assembler import csr_matvec
         indptr, indices = spec.pattern(ts)
         n = indptr.shape[0] - 1
-        nnz = indices.shape[0]
-        rows = jnp.repeat(jnp.arange(n), jnp.diff(indptr), total_repeat_length=nnz)
 
-        def one(v, x):
-            return jax.ops.segment_sum(v * x[indices], rows, num_segments=n)
+        def one(v, x):                       # no scatter-add (atomics), no nnz-sized temporary
+            return csr_matvec(v, x, indptr, indices, row_fanin)
 
         def spmv(values, X):
             C = values.shape[0]
@@ -625,7 +672,7 @@ def _lhs_engine(spec: LinearSystemBatch, front, preconditioner, share, chunk, op
         C, _, n = b.shape
         indptr, indices = spec.pattern(ts)
         X, info = batched_pcg(values, indptr, indices, b.reshape(C * K, n), M, tol=tol, atol=atol,
-                              maxiter=maxiter, spmv=None if K == 1 else _spmv(ts))
+                              maxiter=maxiter, spmv=None if K == 1 else _spmv(ts), fanin=row_fanin)
         r = lambda a: a.reshape((C, K) + a.shape[1:])
         return r(X), BatchedSolveInfo(r(info.iterations), r(info.converged), r(info.residual))
 
@@ -923,7 +970,8 @@ def _vmap_system(spec, in_axes, *, options, preconditioner, chunk, share, return
     # The engine runs on arrays: d = (values (N, nnz), rhs (N, K, n)), both batched.
     inner = LinearSystemBatch(values=lambda d, u0, ts: d[0], rhs=lambda d, u0, ts: d[1],
                               pattern=spec.pattern, diag_slots=spec.diag_slots, n_rhs=K,
-                              cotangents=data_cotangents, problem=spec.problem, bc=spec.bc)
+                              cotangents=data_cotangents, problem=spec.problem, bc=spec.bc,
+                              row_fanin=_spec_row_fanin(spec))
     engine = _lhs_engine(inner, (0, 0), preconditioner, share, chunk, options)
     return BatchedSystemSolver(spec, engine, lambda tp: _axes_tree(in_axes, tp), return_info,
                                share, chunk)
@@ -1067,7 +1115,8 @@ def _newton_vmap(solver, in_axes, axes_tree, options, preconditioner, chunk, ret
     def _batched_solve(values, rhs, ts):
         M = preconditioner(_operator(values, ts))
         indptr, indices = pattern(ts)
-        return batched_pcg(values, indptr, indices, rhs, M, tol=tol, atol=atol, maxiter=maxiter)
+        return batched_pcg(values, indptr, indices, rhs, M, tol=tol, atol=atol, maxiter=maxiter,
+                           fanin=pattern.row_fanin)
 
     def _newton_group(tp_g, U0, ts):
         """The batched Newton loop of one group. ``U0`` is ``(n,)`` (shared) or ``(C, n)``."""
@@ -1155,3 +1204,266 @@ def _newton_vmap(solver, in_axes, axes_tree, options, preconditioner, chunk, ret
 
     return BatchedSolver(solve, solver=solver, kind="lhs", in_axes=in_axes, options=options,
                          preconditioner=preconditioner, chunk=chunk, return_info=return_info)
+
+
+# ---------------------------------------------------------------------------
+# reduced (projection=) solvers: the lhs engine on P^T J P
+# ---------------------------------------------------------------------------
+
+@jax.tree_util.register_pytree_node_class
+class ReducedStructure:
+    """Static structure of a reduced batch ``u = u0 + P x``: the full
+    :class:`~feax.TracedStructure` (``full``, may be None), the CSR pattern of
+    ``PᵀJP`` (``csr_indptr``, ``csr_indices``, ``csr_diag_slots``), the map from
+    the full CSR values to it (``reduce``: ``(PᵀJP)[r_slot] += weight *
+    J[j_slot]``) and ``P`` both ways (``p_prolong``: ``P x``, ``p_restrict``:
+    ``Pᵀ r``). The three maps are :class:`feax.assembler.SegmentMap`\ s --
+    sorted on the host and reduced by fan-in gathers, no scatter-add with
+    atomics (not reproducible, and corrupted on the first run of a compiled
+    program on some GPU platforms).
+
+    All arrays are pytree leaves. The map is ``nnz(J)``-sized, so pass the
+    structure into a jitted caller as an argument, ``batched(tp, u0,
+    traced_structure=batched.structure(ts))``, rather than letting it be closed
+    over (XLA would bake it into the program as a constant). A plain
+    TracedStructure (or None) is accepted too and wrapped with closed-over maps.
+    """
+
+    _fields = ("full", "csr_indptr", "csr_indices", "csr_diag_slots",
+               "reduce", "p_prolong", "p_restrict")
+
+    def __init__(self, full, csr_indptr, csr_indices, csr_diag_slots, reduce, p_prolong, p_restrict,
+                 n_full, n_red, row_fanin=None):
+        self.full = full
+        self.csr_indptr, self.csr_indices, self.csr_diag_slots = csr_indptr, csr_indices, csr_diag_slots
+        self.reduce, self.p_prolong, self.p_restrict = reduce, p_prolong, p_restrict
+        self.n_full, self.n_red = int(n_full), int(n_red)
+        self.row_fanin = row_fanin                      # widest row of PᵀJP (static)
+
+    def tree_flatten(self):
+        return tuple(getattr(self, f) for f in self._fields), (self.n_full, self.n_red, self.row_fanin)
+
+    @classmethod
+    def tree_unflatten(cls, aux, children):
+        return cls(*children, *aux)
+
+    def with_full(self, full):
+        return ReducedStructure(full, *[getattr(self, f) for f in self._fields[1:]],
+                                self.n_full, self.n_red, self.row_fanin)
+
+    def reduce_values(self, j_values):
+        """CSR values of ``PᵀJP`` from the full CSR values ``(nnz_J,)``."""
+        return self.reduce(j_values)
+
+    def restrict(self, r):
+        """``Pᵀ r`` for a full vector ``r`` (``(n_full,)``)."""
+        return self.p_restrict(r)
+
+    def prolong(self, x):
+        """``P x`` for a reduced vector ``x`` (``(n_red,)``)."""
+        return self.p_prolong(x)
+
+
+def _projection_coo(P):
+    """``(rows, cols, vals, shape)`` of a BCOO / scipy / dense prolongation,
+    duplicates summed and explicit zeros dropped."""
+    import scipy.sparse as sp
+    if hasattr(P, "indices") and getattr(P.indices, "ndim", 0) == 2:          # BCOO
+        idx = onp.asarray(P.indices)
+        M = sp.coo_matrix((onp.asarray(P.data, onp.float64), (idx[:, 0], idx[:, 1])), shape=P.shape)
+    elif sp.issparse(P):
+        M = P.tocoo()
+    else:
+        M = sp.coo_matrix(onp.asarray(P))
+    M = M.tocsr()
+    M.sum_duplicates()
+    M.eliminate_zeros()
+    return M
+
+
+def _build_reduced_structure(problem, P, block=1 << 24):
+    """The :class:`ReducedStructure` of ``problem``'s CSR pattern under ``P``
+    (host side, numpy; the triple map is built ``block`` J-slots at a time)."""
+    import scipy.sparse as sp
+    from .problem import MatrixView
+    if problem.matrix_view is not MatrixView.FULL:
+        raise ValueError("a reduced batch needs the full CSR operator (matrix_view=FULL).")
+    Ps = _projection_coo(P)                                    # CSR (n_full, n_red)
+    n_full, n_red = Ps.shape
+    if n_full != problem.num_total_dofs_all_vars:
+        raise ValueError(f"projection has {n_full} rows; the problem has "
+                         f"{problem.num_total_dofs_all_vars} dofs.")
+    indptr = onp.asarray(problem.csr_indptr, onp.int64)
+    indices = onp.asarray(problem.csr_indices, onp.int64)
+    nnz_j = indices.shape[0]
+
+    # pattern of PᵀKP (boolean triple product), sorted CSR
+    K_pat = sp.csr_matrix((onp.ones(nnz_j), indices, indptr), shape=(n_full, n_full))
+    Pb = Ps.copy()
+    Pb.data[:] = 1.0
+    R = (Pb.T @ K_pat @ Pb).tocsr()
+    R.sum_duplicates()
+    R.sort_indices()
+    r_indptr = R.indptr.astype(onp.int64)
+    r_indices = R.indices.astype(onp.int64)
+    r_rows = onp.repeat(onp.arange(n_red, dtype=onp.int64), onp.diff(r_indptr))
+    r_keys = r_rows * n_red + r_indices                        # sorted (CSR, sorted indices)
+    on_diag = onp.flatnonzero(r_rows == r_indices)
+    diag = onp.full(n_red, -1, onp.int64)
+    diag[r_rows[on_diag]] = on_diag
+    if onp.any(diag < 0):
+        raise ValueError("PᵀJP misses diagonal entries: a reduced dof is not reached by P.")
+
+    # triple map: J slot (a, b) -> R slots (i, j), weight P[a, i] P[b, j]
+    p_ptr, p_ind, p_val = Ps.indptr.astype(onp.int64), Ps.indices.astype(onp.int64), Ps.data
+    p_cnt = onp.diff(p_ptr)
+    j_rows = onp.repeat(onp.arange(n_full, dtype=onp.int64), onp.diff(indptr))
+    js, rs, ws = [], [], []
+    for start in range(0, nnz_j, block):
+        sl = onp.arange(start, min(start + block, nnz_j), dtype=onp.int64)
+        a, b = j_rows[sl], indices[sl]
+        ca, cb = p_cnt[a], p_cnt[b]
+        m = ca * cb
+        T = int(m.sum())
+        if T == 0:
+            continue
+        rep = onp.repeat(onp.arange(sl.size), m)
+        k = onp.arange(T, dtype=onp.int64) - onp.repeat(onp.cumsum(m) - m, m)
+        pa = p_ptr[a[rep]] + k // cb[rep]
+        pb = p_ptr[b[rep]] + k % cb[rep]
+        q = p_ind[pa] * n_red + p_ind[pb]
+        slot = onp.searchsorted(r_keys, q)
+        js.append(sl[rep].astype(onp.int32))
+        rs.append(slot.astype(onp.int32))
+        ws.append(p_val[pa] * p_val[pb])
+    j_slot = onp.concatenate(js) if js else onp.zeros(0, onp.int32)
+    r_slot = onp.concatenate(rs) if rs else onp.zeros(0, onp.int32)
+    weight = onp.concatenate(ws) if ws else onp.zeros(0)
+    from .assembler import SegmentMap, projection_maps
+    identity_gather = j_slot.size == nnz_j and onp.array_equal(j_slot, onp.arange(nnz_j))
+    unit_weight = bool(onp.all(weight == 1.0))
+    reduce = SegmentMap.build(r_slot, r_indices.shape[0], src=None if identity_gather else j_slot,
+                              weight=None if unit_weight else weight)
+    p_prolong, p_restrict = projection_maps(Ps)
+    return ReducedStructure(
+        None, jnp.asarray(r_indptr, jnp.int32), jnp.asarray(r_indices, jnp.int32),
+        jnp.asarray(diag, jnp.int32), reduce, p_prolong, p_restrict, n_full, n_red,
+        row_fanin=int(onp.diff(r_indptr).max()) if n_red else 0)
+
+
+def _vmap_reduced(solver, in_axes, *, batch, options, preconditioner, chunk, share, return_info):
+    """lhs batch of a reduced (``projection=``) linear solver: per case the
+    reduced operator ``PᵀJ_iP`` and right-hand side ``-Pᵀ r_i(u0)``, solved by
+    the lhs engine; ``u_i = u0 + P x_i``. The adjoint is ``P λ_i`` in the
+    residual VJP of the full problem.
+
+    ``PᵀJP`` must be symmetric positive definite: the Dirichlet conditions
+    have to remove every rigid mode the projection leaves (a fully periodic
+    cell needs its translations pinned -- see
+    :func:`feax.flat.solver.create_batched_homogenization_solver`)."""
+    from .utils import zero_like_initial_guess
+    if batch == "rhs":
+        raise NotImplementedError("a reduced (projection=) solver is batched as an lhs batch "
+                                  "(the shared factorization makes an rhs-only batch converge "
+                                  "at once); use batch='auto' or 'lhs'.")
+    if options is None:
+        options = (solver.options if isinstance(solver.options, KrylovSolverOptions)
+                   else KrylovSolverOptions(solver="cg", tol=1e-8, atol=1e-10, maxiter=1000))
+    if not isinstance(options, KrylovSolverOptions) or options.solver not in ("auto", "cg"):
+        raise NotImplementedError("a reduced (projection=) batch is solved by batched CG: pass "
+                                  "KrylovSolverOptions(solver='cg', ...) or None.")
+    if isinstance(preconditioner, AMGPreconditioner) or (
+            preconditioner is None and isinstance(solver.preconditioner, AMGPreconditioner)):
+        raise NotImplementedError("AMG is not supported for a reduced batch; use "
+                                  "fe.shared_factor() or fe.jacobi().")
+    if preconditioner is None:
+        own = solver.preconditioner
+        if getattr(own, "__name__", None) in ("jacobi", "shared_factor"):
+            preconditioner = own
+
+    problem, bc, ts0 = solver.problem, solver.bc, solver.traced_structure
+    u0_default = zero_like_initial_guess(problem, bc)
+    sample = solver.sample_params
+    if sample is None:
+        raise ValueError("feax.vmap needs the solver's sample traced_params "
+                         "(create_solver(..., traced_params=tp)) to see the parameter structure.")
+    axes_tree = _axes_tree(in_axes, sample)
+    front = jax.tree_util.tree_map(lambda ax: None if ax is None else 0, axes_tree, is_leaf=_is_axis_leaf)
+    base = _build_reduced_structure(problem, solver.projection)
+
+    def structure(ts=None):
+        """The :class:`ReducedStructure` to pass as ``traced_structure``."""
+        if isinstance(ts, ReducedStructure):
+            return ts if ts.full is not None or ts0 is None else ts.with_full(ts0)
+        return base.with_full(ts0 if ts is None else ts)
+
+    # The engine batches the pair (traced_params, reduced_load): the load is
+    # chunked with the cases and gets its cotangent (the reduced adjoint).
+    front_e = (front, 0)
+    tp_batched = any(ax is not None for ax in _axis_leaves(front))
+
+    def _per_case(fn, p_c):
+        """fn(traced_params) for every case of a chunk; computed once and
+        broadcast when traced_params is shared by all cases (in_axes=None:
+        only the reduced load varies -- one operator)."""
+        if tp_batched:
+            return jax.vmap(fn, in_axes=(front,))(p_c[0])
+        v = fn(p_c[0])
+        return jnp.broadcast_to(v, (p_c[1].shape[0],) + v.shape)
+
+    def _values(p_c, u0, rs):
+        return _per_case(lambda t: rs.reduce_values(
+            solver.assemble(u0, t, traced_structure=rs.full).data), p_c)
+
+    def _rhs(p_c, u0, rs):
+        r = _per_case(lambda t: rs.restrict(
+            solver.residual(u0, t, traced_structure=rs.full)), p_c)
+        return (p_c[1] - r)[:, None, :]
+
+    def _cotangents(p, X, lam, u0, rs):
+        U = u0[None, :] + jax.vmap(rs.prolong)(X[:, 0])
+        L = jax.vmap(rs.prolong)(lam[:, 0])
+        return (_residual_cotangents(solver, U, L, p[0], rs.full, front, chunk), lam[:, 0])
+
+    spec = LinearSystemBatch(
+        values=_values, rhs=_rhs,
+        pattern=lambda rs: (rs.csr_indptr, rs.csr_indices),
+        diag_slots=lambda rs: rs.csr_diag_slots,
+        n_rhs=1, cotangents=_cotangents, problem=problem, bc=bc, row_fanin=base.row_fanin)
+    engine = _lhs_engine(spec, front_e, preconditioner, share, chunk, options)
+
+    def _params(tp, reduced_load, rs):
+        if tp_batched:
+            tp, _, N = _to_front(tp, axes_tree)
+        elif reduced_load is None:
+            raise ValueError("in_axes batches no traced_params leaf: the cases are set by "
+                             "reduced_load=, (N, n_reduced).")
+        else:
+            N = jnp.shape(reduced_load)[0]
+        if reduced_load is None:
+            reduced_load = jnp.zeros((N, rs.n_red), u0_default.dtype)
+        elif jnp.shape(reduced_load) != (N, rs.n_red):
+            raise ValueError(f"reduced_load must be (N, n_reduced) = {(N, rs.n_red)}, "
+                             f"got {jnp.shape(reduced_load)}.")
+        return (tp, jnp.asarray(reduced_load))
+
+    def solve(tp, u0, ts, factors=None, reduced_load=None):
+        u0 = u0_default if u0 is None else u0
+        rs = structure(ts)
+        X, info = engine.solve(_params(tp, reduced_load, rs), u0, rs, factors)
+        U = u0[None, :] + jax.vmap(rs.prolong)(X[:, 0])
+        return U, BatchedSolveInfo(info.iterations[:, 0], info.converged[:, 0], info.residual[:, 0])
+
+    def factorize(tp, u0, ts):
+        u0 = u0_default if u0 is None else u0
+        rs = structure(ts)
+        return engine.factorize(_params(tp, None, rs), u0, rs)
+
+    batched = BatchedSolver(solve, solver=solver, kind="lhs", in_axes=in_axes, options=options,
+                            preconditioner=engine.preconditioner, chunk=chunk, share=share,
+                            return_info=return_info,
+                            factorize_fn=factorize if engine.chained else None)
+    batched.structure = structure
+    batched.reduced = True
+    batched.n_reduced = base.n_red
+    return batched

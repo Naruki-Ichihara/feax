@@ -15,6 +15,7 @@ spineax/
 *.trace.json.gz
 *.xplane.pb
 examples/private/
+examples/experimental/
 private/
 project/
 feax4d/
@@ -252,3 +253,18 @@ thermax/
 #  open-slide deck workspace developed alongside feax. Separate project, never
 #  tracked here (same treatment as thermax/ above).
 /slides/
+
+# lattice
+#  Separate project with its own git repository, developed alongside feax.
+#  Never tracked here (same treatment as thermax/ above).
+/lattice/
+
+# mosaic
+#  Clone of the Mosaic benchmark (pasteurlabs/mosaic fork), which holds the
+#  feax solver wrapper. Separate repository, never tracked here.
+/mosaic/
+
+# stripes
+#  Clone of a third-party repository (jdumas/stripes) kept here for
+#  reference. Separate repository, never tracked here.
+/stripes/

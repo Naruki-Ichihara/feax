@@ -1,0 +1,18 @@
+dof,nx,ny,nz,mode,batch,status,total_s,per_case_s,speedup_vs_single,throughput_mdofps,compile_s,solver,element,problem,device,dtype,jax_version,timestamp
+47616,61,15,15,single (jit),1,ok,0.3596,0.35958,1.0,0.13,0.679,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:07:00+00:00
+47616,61,15,15,vmap-rhs,10,ok,0.3798,0.03798,9.5,1.25,0.659,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:07:02+00:00
+104517,78,20,20,single (jit),1,ok,1.0809,1.08089,1.0,0.10,0.614,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:07:40+00:00
+104517,78,20,20,vmap-rhs,10,ok,1.0805,0.10805,10.0,0.97,0.645,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:07:44+00:00
+254016,107,27,27,single (jit),1,ok,2.6055,2.60550,1.0,0.10,0.480,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:08:33+00:00
+254016,107,27,27,vmap-rhs,10,ok,2.6186,0.26186,10.0,0.97,0.634,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:08:41+00:00
+499800,135,34,34,single (jit),1,ok,5.5519,5.55185,1.0,0.09,0.720,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:12:52+00:00
+499800,135,34,34,vmap-rhs,10,ok,5.6581,0.56581,9.8,0.88,0.709,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:14:28+00:00
+499800,135,34,34,vmap-rhs,10,ok,5.5692,0.55692,10.0,0.90,0.757,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:22:01+00:00
+499800,135,34,34,vmap-rhs,50,ok,6.0181,0.12036,46.1,4.15,0.652,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:23:19+00:00
+499800,135,34,34,vmap-rhs,100,ok,5.9777,0.05978,92.9,8.36,0.715,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:24:38+00:00
+499800,135,34,34,vmap-rhs,200,ok,6.0447,0.03022,183.7,16.54,0.791,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:25:57+00:00
+499800,135,34,34,vmap-rhs,300,ok,6.4370,0.02146,258.7,23.29,0.846,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:28:44+00:00
+499800,135,34,34,vmap-rhs,400,ok,6.5280,0.01632,340.2,30.62,1.003,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:30:06+00:00
+499800,135,34,34,vmap-rhs,500,OOM (cuDSS alloc failed),,,,,,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:27:16+00:00
+998976,171,43,43,single (jit),1,OOM (cuDSS alloc failed),,,,,,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:17:15+00:00
+998976,171,43,43,vmap-rhs,10,OOM (cuDSS alloc failed),,,,,,"direct (cuDSS, reuse_factorization)",HEX8,cantilever 8x2x2,NVIDIA A100-SXM4-40GB,float64,0.11.0.dev20260716+900d5aa84a,2026-10-19T08:18:49+00:00

@@ -181,9 +181,14 @@ def test_violation_grows_as_the_member_thins(grid, constraint):
     """
     _mesh, pts, _lx, ly, _h = grid
     filt, ls, _R = constraint
-    vals = [float(ls(*_fields(filt, _bar(pts, ly, w), 32.0))[0])
-            for w in (12.0, 10.0, 9.0, 7.0, 5.0)]
-    assert all(a < b for a, b in zip(vals, vals[1:])), vals
+    widths = (12.0, 10.0, 9.0, 7.0, 5.0)
+    vals = [float(ls(*_fields(filt, _bar(pts, ly, w), 32.0))[0]) for w in widths]
+    # At or above the target the (normalised) projection keeps the member
+    # exactly solid and the violation is zero to round-off; below it, it grows.
+    ok = [v for w, v in zip(widths, vals) if w >= TARGET]
+    thin = [v for w, v in zip(widths, vals) if w < TARGET]
+    assert all(v < 1e-12 for v in ok), vals
+    assert all(a < b for a, b in zip([max(ok)] + thin, thin)), vals
 
 
 def test_violation_falls_again_once_the_member_stops_existing(grid, constraint):

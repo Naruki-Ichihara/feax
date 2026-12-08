@@ -381,7 +381,14 @@ def heaviside_projection(rho, beta=10.0, threshold=0.5):
     """
     Apply Heaviside projection to density field for sharp void/solid boundaries.
 
-    H(ρ) = (tanh(β*(ρ-threshold)) + 1) / 2
+    H(ρ) = (tanh(β η) + tanh(β (ρ - η))) / (tanh(β η) + tanh(β (1 - η))),
+    η = threshold
+
+    (Wang, Lazarov & Sigmund 2011). H(0) = 0 and H(1) = 1 exactly for every
+    β, so a void / solid design field stays void / solid however soft the
+    projection is; the unnormalised (tanh(β(ρ - η)) + 1) / 2 gives
+    H(0) = 0.12 at β = 2. H(η) = tanh(β η) / (tanh(β η) + tanh(β (1 - η))),
+    i.e. 1/2 for η = 1/2.
 
     This function is pure JAX and elementwise, so it applies to a single
     field or to a batch (B, n) alike; jit it (or the loss containing it) at
@@ -402,7 +409,8 @@ def heaviside_projection(rho, beta=10.0, threshold=0.5):
         >>> # Vectorized batch processing
         >>> rho_batch_sharp = jax.vmap(lambda r: heaviside_projection(r, beta=10.0))(rho_batch)
     """
-    return (np.tanh(beta * (rho - threshold)) + 1.0) / 2.0
+    t0 = np.tanh(beta * threshold)
+    return (t0 + np.tanh(beta * (rho - threshold))) / (t0 + np.tanh(beta * (1.0 - threshold)))
 
 
 def compute_volume_fraction_threshold(rho, target_volume_fraction):

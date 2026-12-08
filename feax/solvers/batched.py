@@ -34,15 +34,21 @@ class BatchedNewtonInfo(NamedTuple):
     residual: jnp.ndarray            # (N,) float: final ||r|| / ||r_0||
 
 
-def batched_spmv(values, indptr, indices):
+def batched_spmv(values, indptr, indices, fanin=None):
     """``spmv(V, X) -> (N, n)`` for CSR values ``V`` of shape ``(N, nnz)`` (or
-    ``(nnz,)``) on the pattern ``(indptr, indices)`` and vectors ``X`` ``(N, n)``."""
-    n = indptr.shape[0] - 1
-    nnz = indices.shape[0]
-    rows = jnp.repeat(jnp.arange(n), jnp.diff(indptr), total_repeat_length=nnz)
+    ``(nnz,)``) on the pattern ``(indptr, indices)`` and vectors ``X`` ``(N, n)``.
+
+    The product is :func:`feax.assembler.csr_matvec` -- no scatter-add
+    with atomics (not reproducible and, on some GPU platforms, corrupted on
+    the first execution of a compiled program). ``fanin`` is the widest row;
+    by default it is read from a concrete ``indptr`` (a traced one falls back
+    to the slower segmented scan: pass ``fanin``)."""
+    from ..assembler import csr_matvec, csr_row_fanin
+    if fanin is None:
+        fanin = csr_row_fanin(indptr)
 
     def one(v, x):
-        return jax.ops.segment_sum(v * x[indices], rows, num_segments=n)
+        return csr_matvec(v, x, indptr, indices, fanin)
 
     in_axes = (0 if jnp.ndim(values) == 2 else None, 0)
     return jax.vmap(one, in_axes=in_axes)
@@ -50,7 +56,7 @@ def batched_spmv(values, indptr, indices):
 
 def batched_pcg(values, indptr, indices, b, M: Optional[Callable] = None, *,
                 tol: float = 1e-6, atol: float = 0.0, maxiter: int = 1000, x0=None,
-                spmv: Optional[Callable] = None):
+                spmv: Optional[Callable] = None, fanin: Optional[int] = None):
     """Solve ``K_i x_i = b_i`` for ``i = 1..N`` with preconditioned CG.
 
     Parameters
@@ -87,7 +93,7 @@ def batched_pcg(values, indptr, indices, b, M: Optional[Callable] = None, *,
         raise ValueError(f"b must be (N, n), got shape {b.shape}.")
     N, n = b.shape
     if spmv is None:
-        spmv = batched_spmv(values, indptr, indices)
+        spmv = batched_spmv(values, indptr, indices, fanin)
     apply_M = (lambda R: R) if M is None else M
     bnorm = jnp.linalg.norm(b, axis=1)
     threshold = jnp.maximum(tol * bnorm, atol)

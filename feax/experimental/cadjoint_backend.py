@@ -17,9 +17,8 @@ structured-grid solvers index arithmetic. Differentiating one of these calls
 w.r.t. ``points`` raises rather than returning a wrong gradient.
 
 For shape sensitivity with feax, keep the grid fixed and let the SDF move
-through the material weight instead -- see
-``examples/experimental/sdf_shape_optimization.py``, which is the same geometry
-source with the derivative taken somewhere feax can honestly provide it.
+through the material weight instead: the same geometry source, with the
+derivative taken somewhere feax can honestly provide it.
 
 The two ABI conventions this relies on, both shared with feax:
 
@@ -58,8 +57,7 @@ def _concrete(points, what):
         raise NotImplementedError(
             f"the feax backend cannot differentiate {what} w.r.t. node positions: "
             "feax fixes the mesh at Problem construction. Keep the grid fixed and "
-            "move the geometry through the material field instead "
-            "(examples/experimental/sdf_shape_optimization.py)."
+            "move the geometry through the material field instead."
         )
     return onp.asarray(points, dtype=onp.float64)
 

@@ -235,6 +235,9 @@ class _ReducedSystem(NamedTuple):
     rows: Any               # (nnz,) row of every CSR slot (numpy)
     diag_slots: Any         # (n_red,) CSR slot of every diagonal entry
     pins: Any               # pinned reduced dofs (one per translation)
+    prolong: Any = None     # x (n_red,) -> P x, without atomics (feax.assembler.SegmentMap)
+    restrict: Any = None    # r (ndof,) -> Pᵀ r
+    row_fanin: Any = None   # widest row of the reduced pattern (static)
 
 
 def _reduced_system(problem, bc, P, mesh, dim) -> _ReducedSystem:
@@ -278,18 +281,23 @@ def _reduced_system(problem, bc, P, mesh, dim) -> _ReducedSystem:
     diag_slots = np.asarray(diag_all[pins])
     pins_j = np.asarray(pins)
 
+    # P x and Pᵀ r by fan-in gathers: a BCOO product is a scatter-add with atomics
+    # (not reproducible; corrupted on the first run of a program on some GPU platforms)
+    from ..assembler import projection_maps
+    prolong, restrict = projection_maps(P)
+
     def _pinned_data(K_data):
         return np.where(keep, K_data, 0.0).at[diag_slots].set(1.0)
 
     def operator_data(traced_params):
         # Linear elasticity: J is constant, evaluate the reduced operator at u=0.
         _, J_matvec = matfree_res_J(np.zeros(ndof), traced_params, bc, ts)
-        K = assemble(lambda v: P.T @ J_matvec(P @ v))
+        K = assemble(lambda v: restrict(J_matvec(prolong(v))))
         return _pinned_data(K.data)
 
     def case_rhs(unit_strain, traced_params):
         u_macro = macro_displacement(mesh, unit_strain)
-        rhs = -(P.T @ res_bc_parametric(u_macro, traced_params, bc, ts))
+        rhs = -restrict(res_bc_parametric(u_macro, traced_params, bc, ts))
         return rhs.at[pins_j].set(0.0), u_macro
 
     def zero_mean(fluct):
@@ -299,7 +307,8 @@ def _reduced_system(problem, bc, P, mesh, dim) -> _ReducedSystem:
         return (f - f.mean(axis=0)).reshape(-1)
 
     return _ReducedSystem(operator_data, case_rhs, zero_mean, indptr, indices, rows_np,
-                          np.asarray(diag_all), pins)
+                          np.asarray(diag_all), pins, prolong, restrict,
+                          int(onp.diff(ip).max()) if len(ip) > 1 else 0)
 
 
 def _create_direct_homogenization_solve(problem, bc, P, mesh, dim,
@@ -340,7 +349,7 @@ def _create_direct_homogenization_solve(problem, bc, P, mesh, dim,
         sol_reduced = _solve_many(data, rhs_batch)          # (n_cases, n_red)
 
         def _finish(u_macro, sol_red):
-            fluct = rs.zero_mean(P @ sol_red)
+            fluct = rs.zero_mean(rs.prolong(sol_red))
             u_total = u_macro + fluct
             return average_stress(problem, u_total, traced_params, dim), u_total
 
@@ -584,7 +593,7 @@ class BatchedHomogenizationSolver:
         spec = LinearSystemBatch(values=values, rhs=rhs,
                                  pattern=lambda ts: (rs.indptr, rs.indices),
                                  diag_slots=lambda ts: rs.diag_slots,
-                                 n_rhs=len(strains))
+                                 n_rhs=len(strains), row_fanin=rs.row_fanin)
         if pc is None:
             pc = (shared_factor("spd", scaling=self.scaling) if preconditioner == "shared_factor"
                   else jacobi())
@@ -603,7 +612,7 @@ class BatchedHomogenizationSolver:
 
         def finish(x_b, t):                                           # x_b (K, n)
             def case(x, u_macro):
-                u_total = u_macro + rs.zero_mean(P @ x)
+                u_total = u_macro + rs.zero_mean(rs.prolong(x))
                 return average_stress(problem, u_total, t, dim), u_total
             cols, u_tot = jax.vmap(case)(x_b, self._u_macros)
             return cols.T, u_tot

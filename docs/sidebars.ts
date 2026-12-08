@@ -44,7 +44,6 @@ const sidebars: SidebarsConfig = {
         'basic/vmap_transform',
         'basic/batched_bc',
         'basic/hyperelasticity',
-        'basic/thermo_mech_coupling',
       ],
     },
     {
@@ -65,9 +64,7 @@ const sidebars: SidebarsConfig = {
         'advanced/third_medium_contact',
         'advanced/cahn_hilliard',
         'advanced/laminated_plates',
-        'advanced/batched_topology_optimization',
         'advanced/batched_solves',
-        'advanced/batched_topology_optimization_shared_pcg',
       ],
     },
     'solver_internals',
