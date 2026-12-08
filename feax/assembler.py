@@ -1011,6 +1011,147 @@ def sorted_segment_sum(data, segment_ids, *, num_segments: int,
     return out.at[target].set(prefix, mode="drop", unique_indices=True, indices_are_sorted=True)
 
 
+def csr_row_fanin(indptr):
+    """Widest row of a concrete CSR ``indptr`` (the static fan-in of
+    :func:`csr_row_sum`), or ``None`` when ``indptr`` is a tracer."""
+    try:
+        ip = onp.asarray(indptr)
+    except Exception:                    # a tracer: no concrete value
+        return None
+    return int(onp.diff(ip).max()) if ip.shape[0] > 1 else 0
+
+
+def csr_row_sum(data, indptr, fanin=None):
+    """Row sums of CSR-ordered ``data`` (``(nnz, ...)``) -- the reduction of a
+    sparse matrix-vector product ``(values * x[indices])`` -- without atomics.
+
+    The rows of a CSR matrix are sorted segments whose starts and lengths are
+    ``indptr`` itself, so with the static fan-in ``fanin`` (the widest row,
+    :func:`csr_row_fanin`) this is ``fanin`` masked gathers
+    (:func:`segment_sum_fanin`; ``indptr`` may be traced). Without ``fanin``
+    it falls back to the segmented scan (:func:`sorted_segment_sum`).
+    ``FEAX_ASSEMBLY_SCATTER=atomic`` gives ``jax.ops.segment_sum``."""
+    data = np.asarray(data)
+    n = indptr.shape[0] - 1
+    lens = indptr[1:] - indptr[:-1]
+
+    def rows():
+        return np.repeat(np.arange(n), lens, total_repeat_length=data.shape[0])
+    if _ASSEMBLY_SCATTER == "atomic":
+        return jax.ops.segment_sum(data, rows(), num_segments=n, indices_are_sorted=True)
+    if fanin is None or _ASSEMBLY_SCATTER == "scan":
+        return sorted_segment_sum(data, rows(), num_segments=n)
+    seg = (np.arange(n, dtype=indptr.dtype), indptr[:-1], lens)
+    return segment_sum_fanin(data, None, seg, fanin, num_segments=n)
+
+
+def csr_matvec(values, x, indptr, indices, fanin=None, *, unroll: int = 8):
+    """``A x`` for CSR ``values`` (``(nnz,)``) on the pattern ``(indptr,
+    indices)`` without atomics and without an ``nnz``-sized temporary.
+
+    Row ``i`` is accumulated entry by entry, ``out_i += values[s_i + j] *
+    x[indices[s_i + j]]`` for ``j < fanin`` (the widest row,
+    :func:`csr_row_fanin`), masked past the row's end: only ``(n,)``-sized
+    arrays live at once, where forming ``values * x[indices]`` first costs
+    ``nnz`` per vector (GBs for a batch of 3D operators). ``unroll`` entries
+    are fused per loop step. Without ``fanin``, or in the ``scan`` / ``atomic``
+    modes, the product is formed and reduced by :func:`csr_row_sum`."""
+    if fanin is None or _ASSEMBLY_SCATTER != "fanin":
+        return csr_row_sum(values * x[indices], indptr, fanin)
+    nnz = indices.shape[0]
+    start = indptr[:-1]
+    lens = indptr[1:] - start
+    last = max(nnz - 1, 0)
+
+    def term(j):
+        k = np.minimum(start + j, last)
+        return np.where(j < lens, values[k] * x[indices[k]], 0.0)
+    fanin, unroll = int(fanin), max(int(unroll), 1)
+    out = np.zeros(start.shape, np.result_type(values.dtype, x.dtype))
+    if fanin <= 2 * unroll:
+        for j in range(fanin):
+            out = out + term(j)
+        return out
+
+    def step(i, out):
+        for q in range(unroll):
+            out = out + term(i * unroll + q)                 # j >= fanin is past every row: masked
+        return out
+    return jax.lax.fori_loop(0, -(-fanin // unroll), step, out)
+
+
+class SegmentMap:
+    """A fixed many-to-one map ``out[ids[k]] += w[k] * x[src[k]]`` applied
+    without atomics: the entries are sorted by ``ids`` once on the host and
+    reduced by :func:`segment_sum_fanin`. A pytree (arrays are leaves, the
+    sizes and the fan-in static), so it can ride in a traced structure.
+
+    ``SegmentMap.build(ids, n_out, src=None, weight=None)``: ``src`` None means
+    ``x`` is already entry-ordered (``x[k]``), ``weight`` None means 1.
+    ``m(x)`` returns ``(n_out,) + x.shape[1:]``."""
+
+    def __init__(self, ids, src, weight, seg, n_out, fanin):
+        self.ids, self.src, self.weight, self.seg = ids, src, weight, seg
+        self.n_out, self.fanin = int(n_out), int(fanin)
+
+    @classmethod
+    def build(cls, ids, n_out, src=None, weight=None):
+        ids = onp.asarray(ids, onp.int64)
+        order = onp.argsort(ids, kind="stable")
+        if onp.array_equal(order, onp.arange(ids.size)):
+            order = None                                   # already ascending
+        take = (lambda a: a) if order is None else (lambda a: onp.asarray(a)[order])
+        sid = take(ids)
+        if src is None and order is not None:
+            src = onp.arange(ids.size)                     # entry-ordered input, permuted
+        src = None if src is None else np.asarray(take(src).astype(onp.int32))
+        weight = None if weight is None else np.asarray(take(weight))
+        uids, ustart, ulen, fanin = _seg_structure_np(sid, int(n_out))
+        return cls(np.asarray(sid.astype(onp.int32)), src, weight,
+                   (np.asarray(uids), np.asarray(ustart), np.asarray(ulen)), n_out, fanin)
+
+    def __call__(self, x):
+        v = x if self.src is None else x[self.src]
+        if self.weight is not None:
+            w = self.weight.reshape(self.weight.shape + (1,) * (v.ndim - 1))
+            v = v * w
+        return segment_sum_fanin(v, self.ids, self.seg, self.fanin, num_segments=self.n_out)
+
+    def tree_flatten(self):
+        return (self.ids, self.src, self.weight, self.seg), (self.n_out, self.fanin)
+
+    @classmethod
+    def tree_unflatten(cls, aux, children):
+        return cls(*children, *aux)
+
+
+jax.tree_util.register_pytree_node_class(SegmentMap)
+
+
+def projection_maps(P):
+    """``(prolong, restrict)`` :class:`SegmentMap` pair of a sparse prolongation
+    ``P`` (scipy sparse, BCOO or dense, ``(n_full, n_red)``): ``prolong(x) =
+    P x`` and ``restrict(r) = Pᵀ r`` without atomics (a BCOO matvec is a
+    scatter-add)."""
+    import scipy.sparse as sp
+    if hasattr(P, "indices") and getattr(P.indices, "ndim", 0) == 2:          # BCOO
+        idx = onp.asarray(P.indices)
+        M = sp.coo_matrix((onp.asarray(P.data), (idx[:, 0], idx[:, 1])), shape=P.shape)
+    elif sp.issparse(P):
+        M = P.tocoo()
+    else:
+        M = sp.coo_matrix(onp.asarray(P))
+    M = M.tocsr()
+    M.sum_duplicates()
+    M.eliminate_zeros()
+    coo = M.tocoo()
+    unit = bool(onp.all(coo.data == 1.0))
+    w = None if unit else coo.data
+    n_full, n_red = M.shape
+    return (SegmentMap.build(coo.row, n_full, src=coo.col, weight=w),
+            SegmentMap.build(coo.col, n_red, src=coo.row, weight=w))
+
+
 def _seg_of(src, problem, name: str):
     """``(seg arrays, fanin)`` of a reduction site: TracedStructure leaves when
     ``src`` is one (``<name>_seg``), else the problem's cached arrays."""
