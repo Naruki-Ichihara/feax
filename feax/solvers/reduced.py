@@ -113,6 +113,71 @@ def _reduced_amg_options(options, problem, bc, P, n_red):
     return dataclasses.replace(options, near_nullspace=ns_red)
 
 
+def _on_bc(u, bc):
+    """``u`` with the Dirichlet values imposed: every Newton iterate then meets
+    them (the step is zero on those rows) and the residual is purely physical."""
+    return u.at[bc.bc_rows].set(bc.bc_vals)
+
+
+def _newton_traced(direction, res_norm, u0, opts):
+    """Newton iteration with backtracking as ``lax.while_loop`` (jit / grad / vmap).
+
+    ``direction(u)`` is the full-space Newton step at ``u`` and ``res_norm(u)``
+    the norm of the reduced residual. Stops at ``opts.tol`` (absolute), at
+    ``opts.rel_tol`` relative to the first residual, or after ``opts.max_iter``
+    steps; a step is halved (``line_search_rho``) while it does not lower the
+    residual, at most ``line_search_max_backtracks`` times.
+    """
+    r0 = res_norm(u0)
+
+    def unconverged(r, it):
+        return (r >= opts.tol) & ((it == 0) | (r >= opts.rel_tol * (r0 + 1e-30)))
+
+    def cond(carry):
+        _, r, it = carry
+        return unconverged(r, it) & (it < opts.max_iter)
+
+    def body(carry):
+        u, r, it = carry
+        du = direction(u)
+
+        def shorter(ls):
+            alpha, _, k = ls
+            alpha = alpha * opts.line_search_rho
+            return alpha, res_norm(u + alpha * du), k + 1
+
+        alpha, r_new, _ = jax.lax.while_loop(
+            lambda ls: ~(ls[1] < r) & (ls[2] < opts.line_search_max_backtracks),
+            shorter, (np.ones(()), res_norm(u + du), 0))
+        if opts.verbose:
+            jax.debug.print("[reduced Newton] iter {}: |r| = {}, alpha = {}", it + 1, r_new, alpha)
+        return u + alpha * du, r_new, it + 1
+
+    u, _, _ = jax.lax.while_loop(cond, body, (u0, r0, 0))
+    return u
+
+
+def _newton_host(direction, res_norm, u0, opts):
+    """:func:`_newton_traced` as a host loop, for linear solves that cannot be
+    traced (assembled operator, rebuilt AMG hierarchy)."""
+    u, r = u0, float(res_norm(u0))
+    r0 = r
+    for it in range(opts.max_iter):
+        if r < opts.tol or (it > 0 and r < opts.rel_tol * (r0 + 1e-30)):
+            break
+        du = direction(u)
+        alpha, r_new = 1.0, float(res_norm(u + du))
+        for _ in range(opts.line_search_max_backtracks):
+            if r_new < r:
+                break
+            alpha *= opts.line_search_rho
+            r_new = float(res_norm(u + alpha * du))
+        u, r = u + alpha * du, r_new
+        if opts.verbose:
+            print(f"[reduced Newton] iter {it + 1}: |r| = {r:.3e}, alpha = {alpha:.3g}")
+    return u
+
+
 def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, preconditioner=None):
     """One side (forward/adjoint) of the reduced solve.
 
@@ -152,8 +217,15 @@ def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, precondi
 
 
 def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solver_options,
-                          preconditioner=None, adjoint_preconditioner=None):
+                          preconditioner=None, adjoint_preconditioner=None, newton_options=None):
     """Create the reduced solver for periodic boundary conditions.
+
+    One call solves the system linearized at the initial guess,
+    ``u = u0 + P x`` with ``(PᵀJP) x = -Pᵀr`` — the solution of a linear
+    problem, and one Newton step of a nonlinear one. With ``newton_options``
+    the step is repeated to convergence (backtracking on the reduced residual
+    ``|Pᵀr|``), starting from the initial guess with the Dirichlet values
+    imposed; the gradient is the adjoint at the converged state either way.
 
     ``KrylovSolverOptions`` runs fully matrix-free (three matvecs per Krylov
     iteration); a ``preconditioner(op) -> M`` sees the reduced operator (its
@@ -189,7 +261,7 @@ def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solve
             _assembled_req(adjoint_solver_options, adjoint_preconditioner):
         return _create_assembled_reduced_solver(
             problem, bc, P, solver_options, adjoint_solver_options,
-            preconditioner, adjoint_preconditioner)
+            preconditioner, adjoint_preconditioner, newton_options)
 
     # The reduced problem is Krylov, so the BC-applied tangent is supplied
     # matrix-free (a residual JVP) — no Jacobian assembly unless a
@@ -214,17 +286,19 @@ def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solve
         adj_linear_solve_fn = create_iterative_solve_fn(
             resolved_adjoint_options, preconditioner=adjoint_preconditioner)
 
-    # Lazy assembly of the reduced operator (colored probing), only built if a
-    # preconditioner asks the operator for its values.
+    # Lazy assembly of the reduced operator (colored probing, or the host
+    # triple product for a wide pattern: feax.asd.reduced_assembler), only
+    # built if a preconditioner asks the operator for its values.
     _assemble = None
     if preconditioner is not None or adjoint_preconditioner is not None:
-        from ..asd import connectivity_pattern, operator_assembler, reduced_operator_pattern
-        _assemble = operator_assembler(reduced_operator_pattern(P, connectivity_pattern(problem)))
+        from ..asd import reduced_assembler
+        _assemble = reduced_assembler(P, problem)
 
-    def _reduced_operator(matvec, bc_arg, ts, transpose=False):
+    def _reduced_operator(matvec, sol, traced_params, bc_arg, ts, transpose=False):
         return LinearOperator(
             matvec=matvec,
-            assemble=None if _assemble is None else (lambda: _assemble(matvec)),
+            assemble=None if _assemble is None else (
+                lambda: _assemble(matvec, sol, traced_params, bc_arg, ts)),
             structure=None, problem=None, bc=bc_arg, transpose=transpose)
 
     def reduced_solve_fn(traced_params, initial_guess_full, effective_bc, ts):
@@ -240,13 +314,23 @@ def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solve
 
         x0 = np.zeros(P.shape[1])
         sol_reduced = fwd_linear_solve_fn(
-            _reduced_operator(J_reduced_matvec, effective_bc, ts), -res_reduced, x0)
+            _reduced_operator(J_reduced_matvec, initial_guess_full, traced_params,
+                              effective_bc, ts), -res_reduced, x0)
         sol_full = initial_guess_full + P @ sol_reduced
         return sol_full, None
 
+    def newton_solve_fn(traced_params, initial_guess_full, effective_bc, ts):
+        u0 = _on_bc(initial_guess_full, effective_bc)
+        return _newton_traced(
+            lambda u: reduced_solve_fn(traced_params, u, effective_bc, ts)[0] - u,
+            lambda u: np.linalg.norm(P.T @ res_bc_parametric(u, traced_params, effective_bc, ts)),
+            u0, newton_options), None
+
+    solve_fn = reduced_solve_fn if newton_options is None else newton_solve_fn
+
     @jax.custom_vjp
     def differentiable_solve(traced_params, initial_guess, effective_bc, ts):
-        return reduced_solve_fn(traced_params, initial_guess, effective_bc, ts)[0]
+        return solve_fn(traced_params, initial_guess, effective_bc, ts)[0]
 
     def f_fwd(traced_params, initial_guess, effective_bc, ts):
         sol = differentiable_solve(traced_params, initial_guess, effective_bc, ts)
@@ -265,7 +349,8 @@ def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solve
 
         x0_reduced = np.zeros_like(rhs_reduced)
         adjoint_reduced = adj_linear_solve_fn(
-            _reduced_operator(adjoint_matvec, effective_bc, ts, transpose=True),
+            _reduced_operator(adjoint_matvec, sol, traced_params, effective_bc, ts,
+                              transpose=True),
             rhs_reduced, x0_reduced)
 
         adjoint_full = P @ adjoint_reduced
@@ -302,28 +387,26 @@ def create_reduced_solver(problem, bc, projection, solver_options, adjoint_solve
 
 def _create_assembled_reduced_solver(problem, bc, P, solver_options,
                                      adjoint_solver_options,
-                                     preconditioner=None, adjoint_preconditioner=None):
+                                     preconditioner=None, adjoint_preconditioner=None,
+                                     newton_options=None):
     """Reduced solver that ASSEMBLES ``PᵀJP`` (direct / rebuilt-AMG solves).
 
     Pattern: boolean triple product of the concrete ``P`` and the mesh
     connectivity (:func:`feax.asd.reduced_operator_pattern` — an exact
     superset). Values: colored probing of the matrix-free action
     ``v ↦ Pᵀ(J(Pv))`` (:func:`feax.asd.operator_assembler`,
-    ``num_colors ≈ max row nnz`` matvecs per assembly). Runs eagerly (host
+    ``num_colors ≈ max row nnz`` matvecs per assembly) or, for a pattern too
+    wide to probe, the triple product of the assembled ``J``
+    (:func:`feax.asd.galerkin_assembler`). Runs eagerly (host
     orchestration); each solve re-materializes the current operator.
     """
-    from ..asd import (
-        connectivity_pattern,
-        operator_assembler,
-        reduced_operator_pattern,
-    )
+    from ..asd import reduced_assembler
 
     matfree_res_J = create_matfree_res_J_parametric(problem, symmetric=True)
     res_bc_parametric = create_res_bc_parametric(problem)
 
     n_red = int(P.shape[1])
-    R_pat = reduced_operator_pattern(P, connectivity_pattern(problem))
-    assemble = operator_assembler(R_pat)
+    assemble = reduced_assembler(P, problem)
 
     from .preconditioners import LinearOperator
     fwd_solve, fwd_assembled = _make_reduced_side_solve(
@@ -334,25 +417,34 @@ def _create_assembled_reduced_solver(problem, bc, P, solver_options,
         adj_solve, adj_assembled = _make_reduced_side_solve(
             problem, bc, P, adjoint_solver_options, n_red, "reduced-adjoint", adjoint_preconditioner)
 
-    def _as_op(matvec, assembled):
-        """Matrix-free side: a LinearOperator whose values are probed on demand."""
-        return assemble(matvec) if assembled else LinearOperator(
-            matvec=matvec, assemble=lambda: assemble(matvec))
-
     def _operator(sol_full, traced_params, effective_bc, ts):
+        """``(residual, op)`` at ``sol_full``; ``op(assembled)`` is the reduced
+        operator as a CSRMatrix, or as a LinearOperator whose values are
+        assembled on demand."""
         res_full, J_matvec = matfree_res_J(sol_full, traced_params, effective_bc, ts)
         matvec = lambda v: P.T @ J_matvec(P @ v)
-        return res_full, matvec
+        materialize = lambda: assemble(matvec, sol_full, traced_params, effective_bc, ts)
+        return res_full, lambda assembled: materialize() if assembled else LinearOperator(
+            matvec=matvec, assemble=materialize)
 
     def reduced_solve_fn(traced_params, initial_guess_full, effective_bc, ts):
-        res_full, matvec = _operator(initial_guess_full, traced_params, effective_bc, ts)
+        res_full, op = _operator(initial_guess_full, traced_params, effective_bc, ts)
         res_reduced = P.T @ res_full
-        sol_reduced = fwd_solve(_as_op(matvec, fwd_assembled), -res_reduced)
+        sol_reduced = fwd_solve(op(fwd_assembled), -res_reduced)
         return initial_guess_full + P @ sol_reduced, None
+
+    def newton_solve_fn(traced_params, initial_guess_full, effective_bc, ts):
+        u0 = _on_bc(initial_guess_full, effective_bc)
+        return _newton_host(
+            lambda u: reduced_solve_fn(traced_params, u, effective_bc, ts)[0] - u,
+            lambda u: np.linalg.norm(P.T @ res_bc_parametric(u, traced_params, effective_bc, ts)),
+            u0, newton_options), None
+
+    solve_fn = reduced_solve_fn if newton_options is None else newton_solve_fn
 
     @jax.custom_vjp
     def differentiable_solve(traced_params, initial_guess, effective_bc, ts):
-        return reduced_solve_fn(traced_params, initial_guess, effective_bc, ts)[0]
+        return solve_fn(traced_params, initial_guess, effective_bc, ts)[0]
 
     def f_fwd(traced_params, initial_guess, effective_bc, ts):
         sol = differentiable_solve(traced_params, initial_guess, effective_bc, ts)
@@ -363,10 +455,9 @@ def _create_assembled_reduced_solver(problem, bc, P, solver_options,
 
         # Symmetric BC elimination ⇒ PᵀJP symmetric ⇒ the adjoint reuses the
         # forward operator (assembled at the converged state, never stale).
-        _, matvec = _operator(sol, traced_params, effective_bc, ts)
+        _, op = _operator(sol, traced_params, effective_bc, ts)
         rhs_reduced = P.T @ v
-        op = _as_op(matvec, adj_assembled)
-        adjoint_reduced = adj_solve(op, rhs_reduced)
+        adjoint_reduced = adj_solve(op(adj_assembled), rhs_reduced)
         adjoint_full = P @ adjoint_reduced
 
         u_total_list = problem.unflatten_fn_sol_list(sol)

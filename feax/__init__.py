@@ -159,7 +159,7 @@ try:
     from importlib.metadata import PackageNotFoundError, version
     __version__ = version("feax")
 except (ImportError, PackageNotFoundError):
-    __version__ = "0.10.0"
+    __version__ = "0.11.0"
 
 # Main API
 from .assembler import create_energy_fn, create_J_bc_csr_function, create_res_bc_function, get_jacobian, get_jacobian_info, get_res
@@ -197,6 +197,12 @@ from .solvers.eigen import (
     generalized_eigh,
 )
 from .solvers.linear import create_linear_solver, linear_solve
+from .solvers.continuation import (
+    ArcLengthOptions,
+    ArcLengthSolver,
+    ArcLengthState,
+    create_arclength_solver,
+)
 from .solvers.time_solver import (
     AdaptiveDtConfig,
     Callback,

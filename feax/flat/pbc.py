@@ -154,6 +154,151 @@ def prolongation_matrix(
     return P_mat
 
 
+def prolongation_matrix_from_node_pairs(points, master, slave, vec=None, macro_strain=None):
+    """Prolongation matrix of periodic node pairs, optionally with free macroscopic strains.
+
+    Every pair ties a slave node to a master node. Without ``macro_strain`` the pair
+    moves together, ``u(slave) = u(master)``. With it, the pair differs by a
+    macroscopic strain ``E`` acting on the vector between the two nodes::
+
+        u(slave) = u(master) + E . (x_slave - x_master)
+
+    and the listed components of the symmetric ``E`` become unknowns of the solve:
+    one extra reduced dof each, appended after the nodal ones. No load acts on them,
+    so the average stress conjugate to each free component vanishes. Listing the
+    in-plane components of a cell that is periodic in x and y, for instance, lets
+    the cell expand sideways (uniaxial stress instead of confined compression).
+    Components not listed are zero.
+
+    Nodes joined by pairs form classes (a node on an edge of the cell is paired in
+    two directions; chains are followed), and each class keeps the dofs of its
+    lowest-numbered node. A node that appears in no pair keeps its own dofs.
+
+    Args:
+        points: Node coordinates, shape (n_nodes, dim).
+        master: Master node of every pair, shape (n_pairs,).
+        slave: Slave node of every pair, shape (n_pairs,).
+        vec: Dofs per node. Defaults to ``dim``; ``macro_strain`` needs ``vec == dim``.
+        macro_strain: Free components of the macroscopic strain as index pairs, e.g.
+            ``[(0, 0), (1, 1), (0, 1)]`` for ``Exx``, ``Eyy`` and ``Exy``. ``(i, j)``
+            and ``(j, i)`` are the same component. ``None``: plain periodicity.
+
+    Returns:
+        BCOO: ``P`` of shape ``(n_nodes * vec, n_reduced)`` with ``u = P @ u_reduced``
+        and ``n_reduced = vec * n_classes + len(macro_strain)``. The macroscopic
+        strains are the last ``len(macro_strain)`` reduced dofs, in the order given
+        (an off-diagonal entry is the tensor component ``E_ij``, half the
+        engineering shear strain).
+
+    Note:
+        A free macroscopic strain leaves rigid motions that plain periodicity does
+        not: pin them with Dirichlet conditions on unpaired nodes. The rotation
+        that an unsymmetric ``E`` would allow is already excluded, since ``E`` is
+        symmetric.
+
+    Example:
+        >>> # cell periodic in x and y, free to expand sideways
+        >>> P = prolongation_matrix_from_node_pairs(
+        ...     mesh.points, master, slave, macro_strain=[(0, 0), (1, 1), (0, 1)])
+        >>> solver = fe.create_solver(problem, bc, options, linear=True, projection=P)
+        >>> exx, eyy, exy = ...  # read back from the jumps of u across the sides
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    points = onp.asarray(points, dtype=onp.float64)
+    master = onp.asarray(master, dtype=onp.int64).ravel()
+    slave = onp.asarray(slave, dtype=onp.int64).ravel()
+    n, dim = points.shape
+    vec = dim if vec is None else int(vec)
+    components = [tuple(sorted((int(i), int(j)))) for i, j in (macro_strain or [])]
+    if components:
+        if vec != dim:
+            raise ValueError(f"macro_strain needs vec == dim (a displacement field), got "
+                             f"vec={vec}, dim={dim}.")
+        if len(set(components)) != len(components):
+            raise ValueError(f"macro_strain lists a component twice: {macro_strain}.")
+        if any(not (0 <= i < dim and 0 <= j < dim) for i, j in components):
+            raise ValueError(f"macro_strain component out of range for dim={dim}: {macro_strain}.")
+
+    graph = coo_matrix((onp.ones(len(master)), (master, slave)), shape=(n, n))
+    _, label = connected_components(graph, directed=False)
+    root_of_label = onp.full(label.max() + 1, -1, dtype=onp.int64)
+    root_of_label[label[::-1]] = onp.arange(n)[::-1]       # lowest node of every class
+    root = root_of_label[label]
+    is_root = root == onp.arange(n)
+    reduced_node = onp.cumsum(is_root) - 1
+    n_nodal = vec * int(is_root.sum())
+
+    rows, cols, vals = [], [], []
+    if components:
+        # Offset of every node from its root, as a sum of pair vectors along the
+        # chain. Averaging the pair vectors of each direction first makes nodes of
+        # one class differ by exact multiples of the periods.
+        offset = _class_offsets(points, master, slave, root)
+        moved = onp.flatnonzero(~is_root)
+        d = offset[moved]
+        for k, (i, j) in enumerate(components):
+            col = n_nodal + k
+            # u_i += E_ij d_j, and for i != j also u_j += E_ij d_i
+            for comp, other in ((i, j),) if i == j else ((i, j), (j, i)):
+                keep = d[:, other] != 0
+                rows.append(vec * moved[keep] + comp)
+                cols.append(onp.full(int(keep.sum()), col, dtype=onp.int64))
+                vals.append(d[keep, other])
+    # The nodal entries last: the reduced solver's check of Dirichlet rows reads
+    # the last entry of every row as its class.
+    rows.append((vec * onp.arange(n)[:, None] + onp.arange(vec)).ravel())
+    cols.append((vec * reduced_node[root][:, None] + onp.arange(vec)).ravel())
+    vals.append(onp.ones(vec * n))
+
+    indices = onp.stack([onp.concatenate(rows), onp.concatenate(cols)], axis=1)
+    return BCOO((np.asarray(onp.concatenate(vals)), np.asarray(indices)),
+                shape=(vec * n, n_nodal + len(components)))
+
+
+def _class_offsets(points, master, slave, root):
+    """``x_node - x_root`` of every node in periodic images of the cell: the sum of
+    the pair vectors along the chain from the root, with the pair vectors of one
+    direction replaced by their mean (the period)."""
+    n, dim = points.shape
+    d = points[slave] - points[master]
+    # Group the pairs by direction: the dominant axis and sign of their vector.
+    axis = onp.argmax(onp.abs(d), axis=1)
+    sign = onp.sign(d[onp.arange(len(d)), axis])
+    period = onp.zeros_like(d)
+    for a in range(dim):
+        for sg in (-1.0, 1.0):
+            sel = (axis == a) & (sign == sg)
+            if sel.any():
+                period[sel] = d[sel].mean(axis=0)
+    spread = onp.abs(d - period).max() if len(d) else 0.0
+    scale = onp.abs(period).max() if len(d) else 1.0
+    period[onp.abs(period) < 1e-9 * scale] = 0.0   # round-off in the other directions
+    if spread > 1e-6 * scale:
+        raise ValueError(
+            "the node pairs of one direction are not separated by a common vector "
+            f"(largest deviation {spread:.3g}): macro_strain needs a periodic mesh.")
+
+    # Spread the offsets outwards from the roots (offset 0): +period along
+    # master -> slave, -period along slave -> master. Chains are a few pairs
+    # long (the edges and corners of the cell), so a few sweeps reach every node.
+    offset = onp.zeros((n, dim))
+    known = onp.ones(n, dtype=bool)
+    known[onp.concatenate([master, slave])] = False
+    known[root] = True
+    for _ in range(len(master) + 1):
+        fwd = known[master] & ~known[slave]
+        offset[slave[fwd]] = offset[master[fwd]] + period[fwd]
+        known[slave[fwd]] = True
+        bwd = known[slave] & ~known[master]
+        offset[master[bwd]] = offset[slave[bwd]] - period[bwd]
+        known[master[bwd]] = True
+        if not (fwd.any() or bwd.any()):
+            break
+    return offset
+
+
 def _match_slave_nodes(mapping, points, node_inds_A, node_inds_B, eps):
     """Slave node index of every master node (in master order): the slave
     node(s) within ``eps`` of ``mapping(master point)``, via a KD-tree.

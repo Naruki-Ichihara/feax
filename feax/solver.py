@@ -172,7 +172,10 @@ def create_solver(
     projection : BCOO matrix, optional
         Prolongation (projection) matrix of a reduced solve, e.g. periodic
         boundary conditions: the system is solved for the reduced DOFs of
-        ``PᵀJP``.
+        ``PᵀJP``. A reduced solver does one linear solve at the initial
+        guess, whatever ``linear`` is, unless ``newton_options`` is given:
+        then it iterates Newton steps in the reduced space to convergence
+        (pass ``linear=False``, the default).
     traced_params : TracedParams, optional
         Sample internal variables for auto solver selection and cuDSS
         pre-warming. Required when ``solver="auto"`` or cuDSS is used.
@@ -322,13 +325,18 @@ def create_solver(
     """
     linear_options = solver_options
     adjoint_linear_options = adjoint_solver_options
+    # A reduced (projection=) solver is one linear solve unless Newton is asked
+    # for explicitly with newton_options (linear=False alone is the default of
+    # this function, so it cannot say so).
+    _reduced_newton = projection is not None and newton_options is not None and not linear
+    _reduced_linear = projection is not None and not _reduced_newton
 
     def _wrap(solver_fn):
         """Wrap the solve function in a :class:`Solver` carrying its metadata
         (the resolved options are read when this is called)."""
         return Solver(
             solver_fn, problem=problem, bc=bc, options=linear_options,
-            adjoint_options=adjoint_linear_options, linear=bool(linear or projection is not None),
+            adjoint_options=adjoint_linear_options, linear=bool(linear or _reduced_linear),
             symmetric_elimination=symmetric_elimination, sample_params=traced_params,
             traced_structure=traced_structure, preconditioner=preconditioner,
             adjoint_preconditioner=adjoint_preconditioner, projection=projection,
@@ -381,7 +389,8 @@ def create_solver(
             )
         return _wrap(create_reduced_solver(
             problem, bc, projection, linear_options, adjoint_linear_options,
-            preconditioner=preconditioner, adjoint_preconditioner=adjoint_preconditioner))
+            preconditioner=preconditioner, adjoint_preconditioner=adjoint_preconditioner,
+            newton_options=newton_options if _reduced_newton else None))
 
     # Non-reduced paths (Newton / linear): normalize missing options.
     # Default to DirectSolverOptions (direct solvers are preferred for

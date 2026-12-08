@@ -1,0 +1,242 @@
+"""Reduced (projection=) solvers: periodic node pairs with free macroscopic strains
+(feax.flat.pbc.prolongation_matrix_from_node_pairs) and Newton in the reduced space
+(create_solver(projection=..., newton_options=...))."""
+import jax
+import jax.numpy as jnp
+import numpy as onp
+import pytest
+
+import feax as fe
+from feax.flat import pbc
+
+jax.config.update("jax_enable_x64", True)
+
+N = (4, 3, 5)                      # cells
+L = (1.0, 0.75, 1.25)
+E0, NU = 100.0, 0.3
+MACRO = [(0, 0), (1, 1), (0, 1)]   # Exx, Eyy, Exy free: the cell may expand sideways
+
+
+def box():
+    """Structured HEX8 box, its x / y periodic node pairs and useful node sets."""
+    xs, ys, zs = (onp.linspace(0.0, l, n + 1) for l, n in zip(L, N))
+    Z, Y, X = onp.meshgrid(zs, ys, xs, indexing="ij")
+    pts = onp.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=-1)
+    nx, ny, nz = N
+
+    def nid(i, j, k):
+        return k * (nx + 1) * (ny + 1) + j * (nx + 1) + i
+    cells = onp.array([[nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                        nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                       for k in range(nz) for j in range(ny) for i in range(nx)])
+    master, slave = [], []
+    for k in range(nz + 1):
+        for j in range(ny + 1):                      # x sides
+            master.append(nid(0, j, k)); slave.append(nid(nx, j, k))
+        for i in range(nx + 1):                      # y sides
+            master.append(nid(i, 0, k)); slave.append(nid(i, ny, k))
+    return fe.Mesh(pts, cells, ele_type="HEX8"), pts, onp.array(master), onp.array(slave)
+
+
+class Linear(fe.Problem):
+    def get_tensor_map(self):
+        def stress(u_grad, E):
+            mu, lam = E / (2 * (1 + NU)), E * NU / ((1 + NU) * (1 - 2 * NU))
+            eps = 0.5 * (u_grad + u_grad.T)
+            return lam * jnp.trace(eps) * jnp.eye(3) + 2 * mu * eps
+        return stress
+
+
+class NeoHookean(fe.Problem):
+    def get_energy_density(self):
+        def psi(u_grad, E):
+            mu, kappa = E / (2 * (1 + NU)), E / (3 * (1 - 2 * NU))
+            F = u_grad + jnp.eye(3)
+            J = jnp.linalg.det(F)
+            return 0.5 * mu * (J ** (-2.0 / 3.0) * jnp.sum(F * F) - 3.0) + 0.5 * kappa * (J - 1.0) ** 2
+        return psi
+
+
+def setup(problem_cls, strain):
+    """Compression along z between frictionless platens; sides periodic and free."""
+    mesh, pts, master, slave = box()
+    problem = problem_cls(mesh, vec=3, dim=3, ele_type="HEX8")
+    interior = onp.array([L[0] * 2 / N[0], L[1] * 1 / N[1], 0.0])     # a bottom node off the sides
+    bc = fe.DirichletBCConfig([
+        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], 0.0), component="z", value=0.0),
+        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], L[2]), component="z", value=-strain * L[2]),
+        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, interior)), component="x", value=0.0),
+        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, interior)), component="y", value=0.0),
+    ]).create_bc(problem)
+    P = pbc.prolongation_matrix_from_node_pairs(pts, master, slave, macro_strain=MACRO)
+    tp = fe.TracedParams(volume_vars=(jnp.full(problem.num_cells, E0),))
+    return problem, bc, P, tp, pts, interior
+
+
+def affine_guess(pts, strain, scale=1.0):
+    """Confined compression u = (0, 0, -strain z), times ``scale``."""
+    u = onp.zeros_like(pts)
+    u[:, 2] = -scale * strain * pts[:, 2]
+    return jnp.asarray(u.ravel())
+
+
+def test_prolongation_structure():
+    _, pts, master, slave = box()
+    n = len(pts)
+    plain = pbc.prolongation_matrix_from_node_pairs(pts, master, slave)
+    n_classes = (N[0] * N[1]) * (N[2] + 1)            # x and y wrap around
+    assert plain.shape == (3 * n, 3 * n_classes)
+    with_macro = pbc.prolongation_matrix_from_node_pairs(pts, master, slave, macro_strain=MACRO)
+    assert with_macro.shape == (3 * n, 3 * n_classes + 3)
+
+    # u = P x for nodal dofs of an x-, y-periodic field plus the macroscopic strains
+    rng = onp.random.default_rng(0)
+    x = rng.standard_normal(with_macro.shape[1])
+    exx, eyy, exy = x[-3:]
+    u = onp.asarray(with_macro @ jnp.asarray(x)).reshape(n, 3)
+    d = pts[slave] - pts[master]
+    jump = u[slave] - u[master]
+    assert onp.allclose(jump[:, 0], exx * d[:, 0] + exy * d[:, 1])
+    assert onp.allclose(jump[:, 1], exy * d[:, 0] + eyy * d[:, 1])
+    assert onp.allclose(jump[:, 2], 0.0)
+
+    with pytest.raises(ValueError):
+        pbc.prolongation_matrix_from_node_pairs(pts, master, slave, macro_strain=[(0, 0), (0, 0)])
+
+
+def test_free_macro_strain_gives_uniaxial_stress():
+    """Linear, homogeneous: free lateral strains turn confined compression into
+    uniaxial stress, u = (-nu e x, -nu e y, e z) with e = -strain."""
+    strain = 1e-3
+    problem, bc, P, tp, pts, interior = setup(Linear, strain)
+    solver = fe.create_solver(problem, bc, fe.DirectSolverOptions(), linear=True, projection=P)
+    u = onp.asarray(solver(tp, fe.zero_like_initial_guess(problem, bc)).dofs).reshape(-1, 3)
+    exact = onp.stack([NU * strain * (pts[:, 0] - interior[0]),
+                       NU * strain * (pts[:, 1] - interior[1]),
+                       -strain * pts[:, 2]], axis=-1)
+    assert onp.allclose(u, exact, atol=1e-10)
+
+
+def neo_hookean_reference(strain):
+    """Uniaxial compression of the homogeneous neo-Hookean block without periodicity:
+    the same homogeneous deformation, from feax's standard Newton solver."""
+    mesh, pts, _, _ = box()
+    problem = NeoHookean(mesh, vec=3, dim=3, ele_type="HEX8")
+    interior = onp.array([L[0] * 2 / N[0], L[1] * 1 / N[1], 0.0])
+    edge_x = onp.array([L[0] * 3 / N[0], L[1] * 1 / N[1], 0.0])       # removes the rotation about z
+    bc = fe.DirichletBCConfig([
+        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], 0.0), component="z", value=0.0),
+        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], L[2]), component="z", value=-strain * L[2]),
+        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, interior)), component="x", value=0.0),
+        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, interior)), component="y", value=0.0),
+        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, edge_x)), component="y", value=0.0),
+    ]).create_bc(problem)
+    tp = fe.TracedParams(volume_vars=(jnp.full(problem.num_cells, E0),))
+    solver = fe.create_solver(problem, bc, fe.DirectSolverOptions(), linear=False,
+                              newton_options=fe.NewtonOptions(tol=1e-11, rel_tol=1e-14),
+                              traced_params=tp)
+    return onp.asarray(solver(tp, affine_guess(pts, strain)).dofs).reshape(-1, 3)
+
+
+NEWTON = fe.NewtonOptions(tol=1e-11, rel_tol=1e-14, max_iter=30)
+PATHS = {
+    "krylov (matrix-free, traced loop)": fe.KrylovSolverOptions(solver="cg", tol=1e-13, atol=1e-14, maxiter=5000),
+    "direct (assembled, host loop)": fe.DirectSolverOptions(),
+}
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_reduced_newton(path):
+    strain = 0.2                                     # large enough to be clearly nonlinear
+    problem, bc, P, tp, pts, _ = setup(NeoHookean, strain)
+    u0 = affine_guess(pts, strain, scale=0.5)        # does not meet the Dirichlet values
+
+    one_step = fe.create_solver(problem, bc, PATHS[path], projection=P)
+    newton = fe.create_solver(problem, bc, PATHS[path], projection=P, newton_options=NEWTON)
+    assert one_step.linear and not newton.linear
+
+    u = newton(tp, u0)
+    r = onp.asarray(P.T @ newton.residual(u, tp))
+    assert onp.linalg.norm(r) < 1e-9
+
+    ref = neo_hookean_reference(strain)
+    assert onp.allclose(onp.asarray(u.dofs).reshape(-1, 3), ref, atol=1e-8)
+    # one linear solve from the confined state is not the answer: the problem is nonlinear
+    u1 = one_step(tp, affine_guess(pts, strain))
+    assert onp.abs(onp.asarray(u1.dofs).reshape(-1, 3) - ref).max() > 1e-4
+
+
+def test_reduced_newton_gradient():
+    """Adjoint at the converged state against central differences."""
+    strain = 0.15
+    problem, bc, P, tp, pts, _ = setup(NeoHookean, strain)
+    solver = fe.create_solver(problem, bc, PATHS["krylov (matrix-free, traced loop)"],
+                              projection=P, newton_options=NEWTON)
+    u0 = affine_guess(pts, strain)
+    w = jnp.asarray(onp.random.default_rng(1).standard_normal(3 * len(pts)))
+
+    def loss(E):
+        return jnp.sum(w * solver(fe.TracedParams(volume_vars=(E,)), u0).dofs)
+
+    E = jnp.asarray(onp.random.default_rng(2).uniform(60.0, 140.0, problem.num_cells))
+    g = jax.grad(loss)(E)
+    v = onp.random.default_rng(3).standard_normal(E.shape)
+    v /= onp.linalg.norm(v)
+    h = 1e-4
+    fd = (loss(E + h * v) - loss(E - h * v)) / (2 * h)
+    assert onp.isclose(float(g @ v), float(fd), rtol=1e-6)
+
+    assert onp.isfinite(float(jax.jit(loss)(E)))     # the traced loop compiles
+
+
+def test_product_assembly_matches_probing(monkeypatch):
+    """The reduced operator from the assembled J (wide patterns) and from colored
+    probing (narrow ones) are the same matrix, and give the same solve."""
+    import feax.asd as asd
+    from feax.assembler import create_matfree_res_J_parametric
+
+    strain = 0.1
+    problem, bc, P, tp, pts, _ = setup(NeoHookean, strain)
+    u = affine_guess(pts, strain)
+    _, J_mv = create_matfree_res_J_parametric(problem, symmetric=True)(u, tp, bc, None)
+    matvec = lambda v: P.T @ J_mv(P @ v)
+
+    probed = asd.reduced_assembler(P, problem)(matvec, u, tp, bc)
+    monkeypatch.setattr(asd, "PROBE_MAX_ROW_NNZ", 0)          # force the triple product
+    product = asd.reduced_assembler(P, problem)(matvec, u, tp, bc)
+    assert onp.array_equal(onp.asarray(probed.indices), onp.asarray(product.indices))
+    scale = onp.abs(onp.asarray(probed.data)).max()
+    assert onp.allclose(onp.asarray(probed.data), onp.asarray(product.data), atol=1e-10 * scale)
+
+    solver = fe.create_solver(problem, bc, fe.DirectSolverOptions(), projection=P,
+                              newton_options=NEWTON)
+    ref = neo_hookean_reference(strain)
+    assert onp.allclose(onp.asarray(solver(tp, u).dofs).reshape(-1, 3), ref, atol=1e-8)
+
+
+def test_arclength_with_amg_on_the_periodic_block(monkeypatch):
+    """The solver set-up of a large periodic run, in small: arc-length continuation on
+    the reduced space with free macroscopic strains, GMRES preconditioned by AMG rebuilt
+    from the reduced operator, that operator formed from the assembled tangent. Every
+    converged point is the Newton solution at its load factor."""
+    import feax.asd as asd
+    monkeypatch.setattr(asd, "PROBE_MAX_ROW_NNZ", 0)          # as for a wide pattern
+
+    problem, bc, P, tp, pts, _ = setup(NeoHookean, strain=1.0)   # bc: the values at load factor 1
+    gmres = fe.KrylovSolverOptions(solver="gmres", tol=1e-12, atol=1e-14, maxiter=300)
+    amg = fe.amg(problem, bc.replace_vals(0.0 * bc.bc_vals), tp,
+                 fe.AMGOptions(near_nullspace="rigid_body"), projection=P)
+    arc = fe.create_arclength_solver(problem, bc, P, gmres, amg,
+                                     options=fe.ArcLengthOptions(tol=1e-10, max_iter=20))
+    newton = fe.create_solver(problem, bc, fe.DirectSolverOptions(), projection=P,
+                              newton_options=NEWTON)
+
+    state = arc.init()
+    ds = 0.05 * onp.sqrt(2.0) * arc.step(tp, state, 1e-9).psi   # about 0.05 in load factor
+    for _ in range(4):
+        new = arc.step(tp, state, ds)
+        assert new.converged
+        state = new
+        ref = newton(tp, state.u, bc=bc.replace_vals(state.lam * bc.bc_vals))
+        assert onp.allclose(onp.asarray(state.u), onp.asarray(ref.dofs), atol=1e-8)
+    assert 0.15 < state.lam < 0.25                               # four steps of about 0.05
