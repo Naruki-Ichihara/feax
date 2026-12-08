@@ -1,0 +1,13 @@
+name: feax_linear_elasticity
+version: "0.1.0"
+description: >
+  Linear elasticity on a hexahedral mesh with feax: displacement and compliance
+  for a per-cell Young's modulus and surface tractions, with their gradients.
+  The mesh is an input; one compiled solve serves every mesh of the same size.
+
+# CPU image: feax and JAX from PyPI (direct solver: SciPy's spsolve).
+# For the cuDSS direct solver on a GPU, build on the NVCR JAX image instead,
+# as feax's own Dockerfile does (pin the base image's JAX, install feax with
+# --no-deps and build spineax from source).
+build_config:
+  package_data: []
