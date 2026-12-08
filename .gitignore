@@ -268,3 +268,8 @@ thermax/
 #  Clone of a third-party repository (jdumas/stripes) kept here for
 #  reference. Separate repository, never tracked here.
 /stripes/
+
+# examples/inspection
+#  The scripts are tracked; their inputs (meshes, material files) and results are not.
+examples/inspection/mesh/
+examples/inspection/materials/
