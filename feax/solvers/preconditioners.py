@@ -533,14 +533,14 @@ def amg(problem, bc, traced_params, options: Optional[AMGOptions] = None, *,
         sample = J_csr(initial, traced_params, bc, traced_structure)
         build_options = options
     else:
-        from ..asd import connectivity_pattern, operator_assembler, reduced_operator_pattern
+        from ..asd import reduced_assembler
         from ..assembler import create_matfree_res_J_parametric
         from .reduced import _reduced_amg_options
         P = projection
         matfree = create_matfree_res_J_parametric(problem, symmetric=True)
         _, J_mv = matfree(initial, traced_params, bc, traced_structure)
-        assemble = operator_assembler(reduced_operator_pattern(P, connectivity_pattern(problem)))
-        sample = assemble(lambda v: P.T @ J_mv(P @ v))
+        sample = reduced_assembler(P, problem)(
+            lambda v: P.T @ J_mv(P @ v), initial, traced_params, bc, traced_structure)
         build_options = _reduced_amg_options(options, problem, bc, P, int(P.shape[1]))
 
     hierarchy = build_amg_hierarchy(problem, bc, sample, build_options)

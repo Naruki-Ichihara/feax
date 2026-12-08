@@ -43,6 +43,8 @@ __all__ = [
     "sparse_jacobian_fn",
     "sparse_hessian_fn",
     "operator_assembler",
+    "galerkin_assembler",
+    "reduced_assembler",
     "merge_csr_patterns",
     "verify_jacobian_pattern",
 ]
@@ -280,6 +282,78 @@ def operator_assembler(pattern, *, mode="fwd") -> Callable:
         fn, _ = _csr_producer(coloring, compressed_fn)
         return fn(x0)
 
+    return assemble
+
+
+def galerkin_assembler(P, problem, pattern=None, *, symmetric: bool = True) -> Callable:
+    """Assembler of the reduced operator ``PᵀJP`` from the assembled ``J``.
+
+    Returns ``assemble(sol, traced_params, bc, ts=None) -> CSRMatrix`` on
+    ``pattern`` (default: :func:`reduced_operator_pattern` of ``P`` and the mesh
+    connectivity): feax assembles the BC-applied tangent ``J`` in CSR form and
+    the triple product is taken on the host (SciPy).
+
+    The alternative, :func:`operator_assembler`, probes the matrix-free action
+    with one matvec per color, and a coloring needs at least as many colors as
+    the widest row of the pattern. That is the mesh connectivity for a plain
+    periodic ``P`` (some tens to a hundred), but a ``P`` with a dense column —
+    a macroscopic strain shared by every paired node — couples that dof to
+    thousands of others, and probing becomes thousands of matvecs. The product
+    costs one assembly whatever the pattern. It runs on the host: not under
+    ``jax.jit``.
+    """
+    from .assembler import create_J_bc_csr_parametric
+
+    idx = onp.asarray(P.indices)
+    P_sp = sp.coo_matrix((onp.asarray(P.data, onp.float64), (idx[:, 0], idx[:, 1])),
+                         shape=tuple(int(n) for n in P.shape)).tocsr()
+    pat = _to_scipy_pattern(reduced_operator_pattern(P, connectivity_pattern(problem))
+                            if pattern is None else pattern)
+    indptr = np.asarray(pat.indptr.astype(onp.int32))
+    indices = np.asarray(pat.indices.astype(onp.int32))
+    shape = tuple(int(n) for n in pat.shape)
+    n_full = P_sp.shape[0]
+    J_fn = create_J_bc_csr_parametric(problem, symmetric=symmetric)
+
+    def assemble(sol, traced_params, bc, ts=None) -> CSRMatrix:
+        J = J_fn(sol, traced_params, bc, ts)
+        try:
+            J_sp = sp.csr_matrix((onp.asarray(J.data), onp.asarray(J.indices),
+                                  onp.asarray(J.indptr)), shape=(n_full, n_full))
+        except jax.errors.TracerArrayConversionError as e:
+            raise RuntimeError(
+                "the reduced operator PᵀJP of this projection is assembled on the host "
+                "(its pattern is too wide to probe) and cannot be traced: call the solver "
+                "outside jax.jit / jax.vmap.") from e
+        K = (P_sp.T @ J_sp @ P_sp).tocoo()
+        data = onp.zeros(pat.nnz, K.data.dtype)
+        data[_csr_slots(pat, K.row, K.col)] = K.data
+        return CSRMatrix(np.asarray(data), indptr, indices, shape)
+
+    return assemble
+
+
+# Above this many nonzeros in a row of the reduced pattern (a lower bound on the
+# number of colors), PᵀJP is formed from the assembled J instead of probed.
+PROBE_MAX_ROW_NNZ = 512
+
+
+def reduced_assembler(P, problem, *, symmetric: bool = True) -> Callable:
+    """``assemble(matvec, sol, traced_params, bc, ts) -> CSRMatrix`` of the reduced
+    operator ``PᵀJP`` at ``sol``, by whichever of colored probing of ``matvec``
+    (:func:`operator_assembler`) and the host triple product
+    (:func:`galerkin_assembler`) suits the pattern: see the latter. Its
+    ``traceable`` attribute says whether it may run under ``jax.jit``."""
+    pattern = reduced_operator_pattern(P, connectivity_pattern(problem))
+    widest = int(onp.diff(pattern.indptr).max()) if pattern.shape[0] else 0
+    if widest <= PROBE_MAX_ROW_NNZ:
+        probe = operator_assembler(pattern)
+        assemble = lambda matvec, sol, traced_params, bc, ts=None: probe(matvec)
+        assemble.traceable = True       # pure JAX: may run under jax.jit
+    else:
+        product = galerkin_assembler(P, problem, pattern, symmetric=symmetric)
+        assemble = lambda matvec, sol, traced_params, bc, ts=None: product(sol, traced_params, bc, ts)
+        assemble.traceable = False      # host triple product
     return assemble
 
 

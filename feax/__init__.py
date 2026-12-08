@@ -197,6 +197,12 @@ from .solvers.eigen import (
     generalized_eigh,
 )
 from .solvers.linear import create_linear_solver, linear_solve
+from .solvers.continuation import (
+    ArcLengthOptions,
+    ArcLengthSolver,
+    ArcLengthState,
+    create_arclength_solver,
+)
 from .solvers.time_solver import (
     AdaptiveDtConfig,
     Callback,
