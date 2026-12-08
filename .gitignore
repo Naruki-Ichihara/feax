@@ -263,3 +263,8 @@ thermax/
 #  Clone of the Mosaic benchmark (pasteurlabs/mosaic fork), which holds the
 #  feax solver wrapper. Separate repository, never tracked here.
 /mosaic/
+
+# stripes
+#  Clone of a third-party repository (jdumas/stripes) kept here for
+#  reference. Separate repository, never tracked here.
+/stripes/
