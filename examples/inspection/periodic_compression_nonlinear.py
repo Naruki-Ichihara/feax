@@ -233,6 +233,11 @@ def main():
     parser.add_argument("--tol", type=float, default=1e-6,
                         help="corrector: |reduced residual| relative to the reduced load")
     parser.add_argument("--max-iter", type=int, default=12, help="corrector iterations")
+    parser.add_argument("--solver", choices=("direct", "amg"), default="direct",
+                        help="linear solver of the tangent: sparse direct (LDLT), or GMRES "
+                             "with smoothed-aggregation AMG rebuilt at every iteration")
+    parser.add_argument("--krylov-tol", type=float, default=1e-8,
+                        help="relative tolerance of the GMRES solves (--solver amg)")
     args = parser.parse_args()
 
     if not args.material.is_file():
@@ -306,8 +311,23 @@ def main():
     ts = fe.TracedStructure.from_problem(problem)
     # The load factor of the continuation is the top displacement (bc holds -1 there):
     # strain = load factor / height.
+    if args.solver == "direct":
+        linear, preconditioner = fe.DirectSolverOptions(), None
+    else:
+        # GMRES (the tangent is indefinite past the peak) with smoothed-aggregation AMG
+        # (rigid-body near-null-space), rebuilt from the tangent of every iteration. With
+        # periodic sides the hierarchy is built on the nodal unknowns only and the three
+        # macroscopic strains are eliminated exactly (feax.solvers.schur).
+        linear = fe.KrylovSolverOptions(solver="gmres", tol=args.krylov_tol, atol=0.0,
+                                        maxiter=2000, restart=50)
+        preconditioner = fe.amg(
+            problem, bc.replace_vals(0.0 * bc.bc_vals), tp,
+            fe.AMGOptions(near_nullspace="rigid_body", smoother_omega=4.0 / 3.0,
+                          smoother_withrho=True),
+            traced_structure=ts, projection=P)
+        print(preconditioner)
     arc = fe.create_arclength_solver(
-        problem, bc, P, fe.DirectSolverOptions(), traced_structure=ts,
+        problem, bc, P, linear, preconditioner, traced_structure=ts,
         options=fe.ArcLengthOptions(tol=args.tol, max_iter=args.max_iter),
     )
 
@@ -360,7 +380,8 @@ def main():
             cell_infos = None
         xdmf.write_iteration(step, point_infos=point_infos, cell_infos=cell_infos)
 
-    stem = args.mesh.stem + ("" if periodic else "_free")   # separate outputs per --sides
+    stem = (args.mesh.stem + ("" if periodic else "_free")     # separate outputs per --sides
+            + ("" if args.solver == "direct" else "_amg"))          # and per --solver
     out_csv = args.mesh.with_name(stem + "_nonlinear.csv")
     history = [(0.0, 0.0, 0)]
     state = arc.init()
