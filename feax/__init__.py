@@ -31,6 +31,16 @@ if "XLA_PYTHON_CLIENT_PREALLOCATE" not in _os.environ:
     _os.environ["XLA_PYTHON_CLIENT_PREALLOCATE"] = (
         "true" if _resolve_preallocate_env() else "false")
 
+# ── cuDSS factorization cache ───────────────────────────────────────────────
+# spineax keeps every cuDSS factorization in an LRU registry until it is
+# evicted (``SPINEAX_FACTOR_CACHE``, default 8). feax analyzes afresh in each
+# direct solve, so a Newton or continuation run left up to eight
+# factorizations resident, several times the memory of the one in use. feax's
+# solve paths use one factorization at a time, so the cache is set to 1; an
+# evicted token that is used again is rebuilt by spineax (correct, at the cost
+# of a re-factorization). A pre-set value wins.
+_os.environ.setdefault("SPINEAX_FACTOR_CACHE", "1")
+
 # ── XLA constant folding ────────────────────────────────────────────────────
 # XLA's constant-folding pass evaluates ops whose inputs are all constants at
 # COMPILE time. feax assembly bakes in very large constant index arrays (BC

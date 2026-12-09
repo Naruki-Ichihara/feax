@@ -42,6 +42,7 @@ import jax.numpy as np
 import numpy as onp
 
 from ..assembler import create_matfree_res_J_parametric, get_res
+from .common import create_direct_factorizer
 from .options import (
     DirectSolverOptions,
     KrylovSolverOptions,
@@ -50,6 +51,7 @@ from .options import (
     resolve_iterative_solver,
 )
 from .reduced import _make_reduced_side_solve, _validate_bc_pairing
+from .schur import amg_schur_solver
 
 
 @dataclass(frozen=True)
@@ -258,7 +260,12 @@ def create_arclength_solver(problem, bc, projection, solver_options=None, precon
     amg_rebuild = isinstance(preconditioner, AMGPreconditioner) and preconditioner.rebuild_every != 0
     needs_values = isinstance(solver_options, DirectSolverOptions) or preconditioner is not None
     assemble = reduced_assembler(P, problem) if needs_values else None
-    side_solve, assembled = _make_reduced_side_solve(
+    # A direct solver (resolved above) keeps one factorization for the whole
+    # path: analyzed once, re-factorized at every linearization and shared by
+    # the right-hand sides of that linearization.
+    factor = (create_direct_factorizer(solver_options)
+              if isinstance(solver_options, DirectSolverOptions) else None)
+    side_solve, _ = _make_reduced_side_solve(
         problem, bc, P, solver_options, n_red, "arclength", None if amg_rebuild else preconditioner)
 
     def raw_residual(u, traced_params, ts):
@@ -300,6 +307,10 @@ def create_arclength_solver(problem, bc, projection, solver_options=None, precon
             # reuses the compiled solve
             return krylov(lambda v: K @ v, rhs, x0=np.zeros_like(rhs), M=hierarchy(), **kw)[0]
 
+        # macroscopic strains: AMG on the nodal block, the few global unknowns
+        # eliminated exactly (feax.solvers.schur)
+        schur_factor, schur_solve = amg_schur_solver(krylov, kw)
+
     @jax.jit
     def matfree_solve(u, traced_params, bc_arg, ts, rhs):
         matvec = reduced_matvec(u, traced_params, bc_arg, ts)
@@ -313,10 +324,12 @@ def create_arclength_solver(problem, bc, projection, solver_options=None, precon
         if amg_rebuild:
             K = assemble_at(u, traced_params, bc_arg, ts)
             hierarchy = preconditioner.rebuild(K)
+            if hierarchy.split is not None:
+                state = schur_factor(K, hierarchy)
+                return lambda rhs: schur_solve(K, hierarchy, state, rhs)
             return lambda rhs: amg_solve(K, hierarchy, rhs)
-        if assembled:                                   # direct solver
-            K = assemble_at(u, traced_params, bc_arg, ts)
-            return lambda rhs: side_solve(K, rhs)
+        if factor is not None:                          # direct solver
+            return factor(assemble_at(u, traced_params, bc_arg, ts))
         if traceable:                                   # matrix-free Krylov, compiled whole
             return lambda rhs: matfree_solve(u, traced_params, bc_arg, ts, rhs)
         matvec = reduced_matvec(u, traced_params, bc_arg, ts)

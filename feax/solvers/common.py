@@ -201,6 +201,54 @@ def create_direct_solve_fn(
     )
 
 
+def create_direct_factorizer(options: DirectSolverOptions):
+    """Host-side factorization that is kept and reused across calls.
+
+    ``factor(A)`` factorizes the ``CSRMatrix`` ``A`` and returns
+    ``solve(b)``, which reuses that factorization for any number of
+    right-hand sides. Call it eagerly (outside ``jit``): it holds state.
+
+    With cuDSS the symbolic analysis is done on the first call only; later
+    calls re-factorize the same cuDSS entry with the new values
+    (``refactorize``: same reordering, same device memory), so a sequence of
+    linearizations holds one factorization, not one per call. The sparsity
+    pattern must stay that of the first call; a call with a different
+    pattern size releases the entry and analyzes afresh. The other backends
+    have no reusable handle: ``solve(b)`` solves with ``A`` each time.
+    """
+    if options.solver == "auto":
+        raise ValueError(
+            "DirectSolverOptions.solver is 'auto' (unresolved). "
+            "Call resolve_direct_solver() before create_direct_factorizer().")
+    if options.solver != "cudss":
+        fn = create_direct_solve_fn(options)
+        return lambda A: (lambda b: fn(A, b, None))
+
+    from feax.solvers._cudss_compat import factorize, refactorize, solve_with
+    from spineax.cudss import release
+    co = options.cudss_options
+    state = {"token": None, "key": None}
+
+    def factor(A):
+        data, indptr, indices = _as_csr_triple(A)
+        nnz = int(indptr[-1])        # padded BCOO -> BCSR may carry trailing entries
+        values = data[:nnz]
+        key = (int(indptr.shape[0]), nnz)
+        token = state["token"]
+        if token is not None and key != state["key"]:
+            release(token)
+            token = None
+        if token is None:
+            token = factorize(values, indptr.astype(np.int32), indices[:nnz].astype(np.int32),
+                              device_id=co.device_id, mtype_id=co.mtype_id, mview_id=co.mview_id)
+        else:
+            token = refactorize(token, values)
+        state["token"], state["key"] = token, key
+        return lambda b: solve_with(token, b)
+
+    return factor
+
+
 def create_iterative_solve_fn(options: KrylovSolverOptions, preconditioner=None):
     """Create an iterative linear solve function ``solve(A, b, x0, preconditioner=None)``.
 
