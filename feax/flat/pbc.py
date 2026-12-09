@@ -275,7 +275,9 @@ def _class_offsets(points, master, slave, root):
     spread = onp.abs(d - period).max() if len(d) else 0.0
     scale = onp.abs(period).max() if len(d) else 1.0
     period[onp.abs(period) < 1e-9 * scale] = 0.0   # round-off in the other directions
-    if spread > 1e-6 * scale:
+    # Mesh generators place paired nodes to about single precision: accept that,
+    # and reject pairs that plainly do not share a period.
+    if spread > 1e-4 * scale:
         raise ValueError(
             "the node pairs of one direction are not separated by a common vector "
             f"(largest deviation {spread:.3g}): macro_strain needs a periodic mesh.")
