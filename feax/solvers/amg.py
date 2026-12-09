@@ -182,12 +182,30 @@ def build_amg_hierarchy(problem, bc, sample_csr, options):
     else:
         ml = pyamg.smoothed_aggregation_solver(A_sp, B=B, **sa_kwargs)
 
+    withrho = bool(getattr(options, "smoother_withrho", False))
+    # With withrho the damping of each level is omega / rho(D⁻¹A). AMJax can do
+    # that itself, but it stores the resulting factor in the hierarchy's static
+    # pytree metadata: every rebuild then has a new jit cache key, and a solve
+    # that takes the hierarchy as an argument recompiles (and keeps another
+    # executable) on each rebuild. Fold the factor into each level's D⁻¹, an
+    # array leaf, instead, and keep the static smoother spec at omega = 1.
     smoother = ("jacobi", {"iterations": int(options.smoother_sweeps),
-                           "omega": float(options.smoother_omega)})
-    return MultilevelSolver.from_pyamg(
+                           "omega": 1.0 if withrho else float(options.smoother_omega)})
+    hierarchy = MultilevelSolver.from_pyamg(
         ml,
         presmoother=smoother,
         postsmoother=smoother,
         coarse_solver=options.coarse_solver,
         dtype=jnp.float64,
     )
+    if withrho:
+        from amjax.relaxation import smoothing
+        from pyamg.util.linalg import approximate_spectral_radius
+        for lvl, lvl_sp in zip(hierarchy.levels[:-1], ml.levels[:-1]):
+            A_l = lvl_sp.A.tocsr()
+            d = A_l.diagonal()
+            dinv = onp.where(d != 0.0, 1.0 / onp.where(d != 0.0, d, 1.0), 0.0)
+            rho = approximate_spectral_radius(A_l.multiply(dinv[:, None]).tocsr())
+            lvl.Dinv = lvl.Dinv * (float(options.smoother_omega) / float(rho))
+            smoothing.rebuild_smoother(lvl)              # the smoother reads the new D⁻¹
+    return hierarchy

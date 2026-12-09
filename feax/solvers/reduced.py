@@ -200,13 +200,18 @@ def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, precondi
         name = resolved.solver
         krylov = getattr(jsla, name)
 
+        kw = dict(tol=resolved.tol, atol=resolved.atol, maxiter=resolved.maxiter)
+        if name == "gmres":
+            kw["restart"] = resolved.restart or 50
+        from .schur import amg_schur_solver
+        schur_factor, schur_solve = amg_schur_solver(krylov, kw)
+
         def solve(K, b):
-            M = preconditioner.rebuild(K)()
-            kw = dict(x0=np.zeros_like(b), M=M, tol=resolved.tol,
-                      atol=resolved.atol, maxiter=resolved.maxiter)
-            if name == "gmres":
-                kw["restart"] = resolved.restart or 50
-            x, _ = krylov(lambda v: K @ v, b, **kw)
+            pre = preconditioner.rebuild(K)
+            if pre.split is not None:
+                # macroscopic strains: AMG on the nodal block, global unknowns eliminated
+                return schur_solve(K, pre, schur_factor(K, pre), b)
+            x, _ = krylov(lambda v: K @ v, b, x0=np.zeros_like(b), M=pre(), **kw)
             return x
         return solve, True
     # KrylovSolverOptions: matrix-free (the preconditioner, if any, is built

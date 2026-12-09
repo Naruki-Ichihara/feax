@@ -214,7 +214,8 @@ def test_product_assembly_matches_probing(monkeypatch):
     assert onp.allclose(onp.asarray(solver(tp, u).dofs).reshape(-1, 3), ref, atol=1e-8)
 
 
-def test_arclength_with_amg_on_the_periodic_block(monkeypatch):
+@pytest.mark.parametrize("withrho", [False, True])
+def test_arclength_with_amg_on_the_periodic_block(monkeypatch, withrho):
     """The solver set-up of a large periodic run, in small: arc-length continuation on
     the reduced space with free macroscopic strains, GMRES preconditioned by AMG rebuilt
     from the reduced operator, that operator formed from the assembled tangent. Every
@@ -224,8 +225,13 @@ def test_arclength_with_amg_on_the_periodic_block(monkeypatch):
 
     problem, bc, P, tp, pts, _ = setup(NeoHookean, strain=1.0)   # bc: the values at load factor 1
     gmres = fe.KrylovSolverOptions(solver="gmres", tol=1e-12, atol=1e-14, maxiter=300)
-    amg = fe.amg(problem, bc.replace_vals(0.0 * bc.bc_vals), tp,
-                 fe.AMGOptions(near_nullspace="rigid_body"), projection=P)
+    options = (fe.AMGOptions(near_nullspace="rigid_body") if not withrho else
+               fe.AMGOptions(near_nullspace="rigid_body", smoother_omega=4.0 / 3.0,
+                             smoother_withrho=True))
+    amg = fe.amg(problem, bc.replace_vals(0.0 * bc.bc_vals), tp, options, projection=P)
+    # the macroscopic strains are split off: the hierarchy is built on the nodal block
+    assert amg.split is not None and amg.split.n_g == len(MACRO)
+    assert amg.hierarchy.levels[0].A.shape[0] == P.shape[1] - len(MACRO)
     arc = fe.create_arclength_solver(problem, bc, P, gmres, amg,
                                      options=fe.ArcLengthOptions(tol=1e-10, max_iter=20))
     newton = fe.create_solver(problem, bc, fe.DirectSolverOptions(), projection=P,
@@ -240,3 +246,73 @@ def test_arclength_with_amg_on_the_periodic_block(monkeypatch):
         ref = newton(tp, state.u, bc=bc.replace_vals(state.lam * bc.bc_vals))
         assert onp.allclose(onp.asarray(state.u), onp.asarray(ref.dofs), atol=1e-8)
     assert 0.15 < state.lam < 0.25                               # four steps of about 0.05
+
+
+def test_block_split_solves_like_the_whole_operator():
+    """Block elimination of a few dense rows/columns (feax.solvers.schur) gives the
+    solution of the whole system, and the nodal block keeps the sparse pattern."""
+    import scipy.sparse as sp
+    from feax.csr import CSRMatrix
+    from feax.solvers.schur import BlockSplit
+
+    rng = onp.random.default_rng(0)
+    n, g = 60, onp.array([7, 31, 59])
+    A = sp.random(n, n, density=0.05, random_state=1) + sp.eye(n) * 0.0
+    A = A + A.T
+    A = A.tolil()
+    A[g, :] = rng.standard_normal((len(g), n))           # dense global rows ...
+    A[:, g] = A[g, :].T.toarray()                         # ... and columns, symmetric
+    A = (A + sp.eye(n) * (abs(A).sum(1).max() + 1.0)).tocsr()   # diagonally dominant: SPD
+    A.sort_indices()
+    K = CSRMatrix(jnp.asarray(A.data), jnp.asarray(A.indptr), jnp.asarray(A.indices), A.shape)
+    split = BlockSplit.from_operator(K, g)
+    Kpp, Kpg, Kgp, Kgg = split.split(K)
+    p = onp.setdiff1d(onp.arange(n), g)
+    dense = A.toarray()
+    assert onp.allclose(onp.asarray(Kpg), dense[onp.ix_(p, g)])
+    assert onp.allclose(onp.asarray(Kgg), dense[onp.ix_(g, g)])
+    Kpp_dense = sp.csr_matrix((onp.asarray(Kpp.data), onp.asarray(Kpp.indices),
+                               onp.asarray(Kpp.indptr)), shape=Kpp.shape).toarray()
+    assert onp.allclose(Kpp_dense, dense[onp.ix_(p, p)])
+
+    solve_pp = lambda b: jnp.linalg.solve(jnp.asarray(Kpp_dense), b)
+    state = split.factor(K, solve_pp)
+    r = jnp.asarray(rng.standard_normal(n))
+    x = split.solve(state, solve_pp, r)
+    assert onp.allclose(onp.asarray(x), onp.linalg.solve(dense, onp.asarray(r)), atol=1e-10)
+
+
+def test_amg_rebuild_keeps_the_jit_cache_key():
+    """A rebuilt hierarchy (new values, same pattern) has the same pytree structure as
+    the first, so a jitted solve that takes it as an argument is not recompiled. With
+    the spectral-radius damping that used to differ per rebuild (amjax keeps omega/rho
+    in the static metadata)."""
+    problem, bc, P, tp, pts, _ = setup(NeoHookean, strain=1.0)
+    bc0 = bc.replace_vals(0.0 * bc.bc_vals)
+    amg = fe.amg(problem, bc0, tp, fe.AMGOptions(near_nullspace="rigid_body", smoother_omega=4.0 / 3.0,
+                                                  smoother_withrho=True), projection=P)
+    import feax.asd as asd
+    from feax.assembler import create_matfree_res_J_parametric
+    assemble = asd.reduced_assembler(P, problem)
+    mf = create_matfree_res_J_parametric(problem, symmetric=True)
+
+    def K_at(scale):
+        u = affine_guess(pts, 0.2, scale)
+        b = bc.replace_vals(0.2 * scale * bc.bc_vals)
+        _, J_mv = mf(u, tp, b, None)
+        return assemble(lambda v: P.T @ J_mv(P @ v), u, tp, b, None)
+
+    K1, K2 = K_at(0.3), K_at(0.9)
+    h1, h2 = amg.rebuild(K1), amg.rebuild(K2)
+    assert jax.tree_util.tree_structure(h1) == jax.tree_util.tree_structure(h2)
+
+    traces = []
+
+    @jax.jit
+    def cycle(pre, r):
+        traces.append(1)
+        return pre.nodal()(r)
+
+    r = jnp.ones(P.shape[1] - len(MACRO))
+    x1, x2 = cycle(h1, r), cycle(h2, r)
+    assert len(traces) == 1 and not onp.allclose(onp.asarray(x1), onp.asarray(x2))
