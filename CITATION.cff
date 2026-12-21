@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use FEAX in your research, please cite it as below."
+type: software
+title: "FEAX: Finite Element Analysis with JAX"
+abstract: >-
+  A GPU-accelerated finite element engine written as pure JAX. Assembly,
+  boundary conditions, linear and nonlinear solvers and post-processing are
+  pure functions composed into one static XLA program, differentiable and
+  compatible with jax.jit, jax.grad and jax.vmap.
+authors:
+  - family-names: Ichihara
+    given-names: Naruki
+    email: ichihara.naruki@nihon-u.ac.jp
+    affiliation: The University of Tokyo
+    orcid: "https://orcid.org/0000-0003-0708-3796"
+version: 1.0.1
+date-released: 2026-12-21
+license: GPL-3.0-or-later
+repository-code: "https://github.com/Naruki-Ichihara/feax"
+url: "https://naruki-ichihara.github.io/feax/"
+keywords:
+  - finite element analysis
+  - JAX
+  - GPU
+  - automatic differentiation
+  - topology optimization
+  - computational homogenization
