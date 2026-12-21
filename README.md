@@ -17,6 +17,7 @@
 [![License](https://img.shields.io/badge/license-GPL%20v3-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![JAX](https://img.shields.io/badge/JAX-0.11%2B-green.svg)](https://github.com/google/jax) 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477766.svg)](https://doi.org/10.5281/zenodo.25477766)
 
 **FEAX** (Finite Element Analysis with JAX) is a **pure, statically-composed functional finite element engine**. The whole analysis — assembly, boundary conditions, linear/nonlinear solve, post-processing — is expressed as pure functions composed at trace time into a single static XLA program: no hidden state, no Python in the hot loop. That program is fully differentiable and composes with `jax.jit`, `jax.grad`, and `jax.vmap`, so a PDE solve becomes just another differentiable node in your JAX workflow.
 
@@ -136,6 +137,264 @@ grads = jax.grad(objective)(traced_params)
 ```
 
 See [examples/](examples/) for more, including topology optimization. Installation and solver setup are covered in the [install guide](https://naruki-ichihara.github.io/feax/getting-started/installation).
+
+## Releases
+
+Each release on [GitHub](https://github.com/Naruki-Ichihara/feax/releases) is archived on
+Zenodo with a DOI of its own.
+[10.5281/zenodo.25477766](https://doi.org/10.5281/zenodo.25477766) always resolves to the
+latest version. The 1.0.x releases are alpha: the core API has been in daily use for over
+a year, but names and signatures may still change before a stable 1.x, and
+`feax.experimental` carries no stability guarantee.
+
+| Version | Date | DOI | Changes |
+|---|---|---|---|
+| [v1.0.1](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.0.1) | 2026-12-21 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477952.svg)](https://doi.org/10.5281/zenodo.25477952) | Citation metadata (`CITATION.cff`); no code changes |
+| [v1.0.0](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.0.0) | 2026-12-21 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477767.svg)](https://doi.org/10.5281/zenodo.25477767) | First alpha release: cuDSS / Krylov / AMG solvers, Newton, buckling and arc-length continuation, `fe.vmap`, the `gene` and `flat` toolkits, and the experimental XFEM, smoothed-strain and damage-mechanics modules |
+
+## Citation
+
+If you use FEAX, please cite the software (GitHub: *Cite this repository*, from
+[`CITATION.cff`](CITATION.cff)):
+
+```bibtex
+@software{ichiharaFeax,
+  title   = {FEAX: Finite Element Analysis with JAX},
+  author  = {Ichihara, Naruki},
+  version = {1.0.1},
+  year    = {2026},
+  doi     = {10.5281/zenodo.25477766},
+  url     = {https://github.com/Naruki-Ichihara/feax},
+  license = {GPL-3.0-or-later}
+}
+```
+
+and the papers of the methods you use:
+
+| Method | Used in | Reference |
+|---|---|---|
+| Composable transformations of NumPy programs (JAX) | everywhere | Bradbury et al., JAX (2018), [github.com/jax-ml/jax](https://github.com/jax-ml/jax) |
+| Differentiable GPU finite elements in JAX (reference implementation) | `feax.problem`, `feax.assembler` | Xue et al., Comput. Phys. Commun. 291 (2023) 108802, [doi:10.1016/j.cpc.2023.108802](https://doi.org/10.1016/j.cpc.2023.108802) |
+| Smoothed-aggregation algebraic multigrid | `feax.solvers.amg`, `fe.amg` | Vaněk, Mandel and Brezina, Computing 56 (1996) 179–196, [doi:10.1007/BF02238511](https://doi.org/10.1007/BF02238511); Bell et al., J. Open Source Softw. 8 (2023) 5495, [doi:10.21105/joss.05495](https://doi.org/10.21105/joss.05495) |
+| Arc-length continuation | `feax.solvers.continuation` | Crisfield, Comput. Struct. 13 (1981) 55–62, [doi:10.1016/0045-7949(81)90108-5](https://doi.org/10.1016/0045-7949(81)90108-5) |
+| Method of moving asymptotes and its globally convergent version | `feax.experimental.mma`, `feax.gene` | Svanberg, Int. J. Numer. Methods Eng. 24 (1987) 359–373, [doi:10.1002/nme.1620240207](https://doi.org/10.1002/nme.1620240207); Svanberg, SIAM J. Optim. 12 (2002) 555–573, [doi:10.1137/S1052623499362822](https://doi.org/10.1137/S1052623499362822) |
+| Density filter and Heaviside projection | `feax.gene.filters` | Bourdin, Int. J. Numer. Methods Eng. 50 (2001) 2143–2158, [doi:10.1002/nme.116](https://doi.org/10.1002/nme.116); Wang, Lazarov and Sigmund, Struct. Multidiscip. Optim. 43 (2011) 767–784, [doi:10.1007/s00158-010-0602-y](https://doi.org/10.1007/s00158-010-0602-y) |
+| Geometric minimum length-scale constraints | `feax.gene.length_scale` | Zhou et al., Comput. Methods Appl. Mech. Eng. 293 (2015) 266–282, [doi:10.1016/j.cma.2015.05.003](https://doi.org/10.1016/j.cma.2015.05.003) |
+| Fiber orientation design with tensor field variables | `feax.mechanics.orientation` | Nomura et al., Compos. Part B 176 (2019) 107187, [doi:10.1016/j.compositesb.2019.107187](https://doi.org/10.1016/j.compositesb.2019.107187) |
+| Third-medium contact with Hessian-based regularisation | `feax.mechanics.tmc` | Bluhm, Sigmund and Poulios, Comput. Mech. 67 (2021) 1099–1114, [doi:10.1007/s00466-021-01974-x](https://doi.org/10.1007/s00466-021-01974-x); Frederiksen, Sigmund and Poulios, Comput. Mech. 73 (2023) 967–981, [doi:10.1007/s00466-023-02396-7](https://doi.org/10.1007/s00466-023-02396-7) |
+| Extended finite element method | `feax.experimental.xfem`, `feax.experimental.xfem_crack` | Moës, Dolbow and Belytschko, Int. J. Numer. Methods Eng. 46 (1999) 131–150, [doi:10.1002/(SICI)1097-0207(19990910)46:1<131::AID-NME726>3.0.CO;2-J](https://doi.org/10.1002/(SICI)1097-0207(19990910)46:1%3C131::AID-NME726%3E3.0.CO;2-J) |
+| Edge-based smoothed finite elements | `feax.experimental.smoothed_strain` | Liu, Nguyen-Thoi and Lam, J. Sound Vib. 320 (2009) 1100–1130, [doi:10.1016/j.jsv.2008.08.027](https://doi.org/10.1016/j.jsv.2008.08.027) |
+| Damage-plasticity of epoxy, crack band regularisation, logarithmic strain space | `feax.experimental.cdm` | Melro et al., Int. J. Solids Struct. 50 (2013) 1897–1905, [doi:10.1016/j.ijsolstr.2013.02.009](https://doi.org/10.1016/j.ijsolstr.2013.02.009); Bažant and Oh, Mater. Struct. 16 (1983) 155–177, [doi:10.1007/BF02486267](https://doi.org/10.1007/BF02486267); Miehe, Apel and Lambrecht, Comput. Methods Appl. Mech. Eng. 191 (2002) 5383–5425, [doi:10.1016/S0045-7825(02)00438-3](https://doi.org/10.1016/S0045-7825(02)00438-3) |
+| Stripe patterns aligned with a line field | `feax.experimental.stripe` | Knöppel et al., ACM Trans. Graph. 34 (2015) 39, [doi:10.1145/2767000](https://doi.org/10.1145/2767000) |
+
+<details>
+<summary>BibTeX</summary>
+
+```bibtex
+@software{jax2018github,
+  title   = {{JAX}: composable transformations of {P}ython+{N}um{P}y programs},
+  author  = {Bradbury, James and Frostig, Roy and Hawkins, Peter and Johnson, Matthew James and Leary, Chris and Maclaurin, Dougal and Necula, George and Paszke, Adam and VanderPlas, Jake and Wanderman-Milne, Skye and Zhang, Qiao},
+  url     = {http://github.com/jax-ml/jax},
+  year    = {2018}
+}
+
+@article{xue2023jaxfem,
+  title   = {{JAX-FEM}: A differentiable {GPU}-accelerated {3D} finite element solver for automatic inverse design and mechanistic data science},
+  author  = {Xue, Tianju and Liao, Shuheng and Gan, Zhengtao and Park, Chanwook and Xie, Xiaoyu and Liu, Wing Kam and Cao, Jian},
+  journal = {Computer Physics Communications},
+  volume  = {291},
+  pages   = {108802},
+  year    = {2023},
+  doi     = {10.1016/j.cpc.2023.108802}
+}
+
+@article{vanek1996smoothed,
+  title   = {Algebraic multigrid by smoothed aggregation for second and fourth order elliptic problems},
+  author  = {Van{\v{e}}k, Petr and Mandel, Jan and Brezina, Marian},
+  journal = {Computing},
+  volume  = {56},
+  number  = {3},
+  pages   = {179--196},
+  year    = {1996},
+  doi     = {10.1007/BF02238511}
+}
+
+@article{bell2023pyamg,
+  title   = {{PyAMG}: Algebraic Multigrid Solvers in Python},
+  author  = {Bell, Nathan and Olson, Luke N. and Schroder, Jacob and Southworth, Ben},
+  journal = {Journal of Open Source Software},
+  volume  = {8},
+  number  = {87},
+  pages   = {5495},
+  year    = {2023},
+  doi     = {10.21105/joss.05495}
+}
+
+@article{crisfield1981fast,
+  title   = {A fast incremental/iterative solution procedure that handles ``snap-through''},
+  author  = {Crisfield, M. A.},
+  journal = {Computers \& Structures},
+  volume  = {13},
+  number  = {1--3},
+  pages   = {55--62},
+  year    = {1981},
+  doi     = {10.1016/0045-7949(81)90108-5}
+}
+
+@article{svanberg1987mma,
+  title   = {The method of moving asymptotes---a new method for structural optimization},
+  author  = {Svanberg, Krister},
+  journal = {International Journal for Numerical Methods in Engineering},
+  volume  = {24},
+  number  = {2},
+  pages   = {359--373},
+  year    = {1987},
+  doi     = {10.1002/nme.1620240207}
+}
+
+@article{svanberg2002gcmma,
+  title   = {A class of globally convergent optimization methods based on conservative convex separable approximations},
+  author  = {Svanberg, Krister},
+  journal = {SIAM Journal on Optimization},
+  volume  = {12},
+  number  = {2},
+  pages   = {555--573},
+  year    = {2002},
+  doi     = {10.1137/S1052623499362822}
+}
+
+@article{bourdin2001filters,
+  title   = {Filters in topology optimization},
+  author  = {Bourdin, Blaise},
+  journal = {International Journal for Numerical Methods in Engineering},
+  volume  = {50},
+  number  = {9},
+  pages   = {2143--2158},
+  year    = {2001},
+  doi     = {10.1002/nme.116}
+}
+
+@article{wang2011projection,
+  title   = {On projection methods, convergence and robust formulations in topology optimization},
+  author  = {Wang, Fengwen and Lazarov, Boyan Stefanov and Sigmund, Ole},
+  journal = {Structural and Multidisciplinary Optimization},
+  volume  = {43},
+  number  = {6},
+  pages   = {767--784},
+  year    = {2011},
+  doi     = {10.1007/s00158-010-0602-y}
+}
+
+@article{zhou2015minimum,
+  title   = {Minimum length scale in topology optimization by geometric constraints},
+  author  = {Zhou, Mingdong and Lazarov, Boyan S. and Wang, Fengwen and Sigmund, Ole},
+  journal = {Computer Methods in Applied Mechanics and Engineering},
+  volume  = {293},
+  pages   = {266--282},
+  year    = {2015},
+  doi     = {10.1016/j.cma.2015.05.003}
+}
+
+@article{nomura2019inverse,
+  title   = {Inverse design of structure and fiber orientation by means of topology optimization with tensor field variables},
+  author  = {Nomura, Tsuyoshi and Kawamoto, Atsushi and Kondoh, Tsuguo and Dede, Ercan M. and Lee, Jaewook and Song, Yuqing and Kikuchi, Noboru},
+  journal = {Composites Part B: Engineering},
+  volume  = {176},
+  pages   = {107187},
+  year    = {2019},
+  doi     = {10.1016/j.compositesb.2019.107187}
+}
+
+@article{bluhm2021internal,
+  title   = {Internal contact modeling for finite strain topology optimization},
+  author  = {Bluhm, Gore Lukas and Sigmund, Ole and Poulios, Konstantinos},
+  journal = {Computational Mechanics},
+  volume  = {67},
+  number  = {4},
+  pages   = {1099--1114},
+  year    = {2021},
+  doi     = {10.1007/s00466-021-01974-x}
+}
+
+@article{frederiksen2023self,
+  title   = {Topology optimization of self-contacting structures},
+  author  = {Frederiksen, Andreas Henrik and Sigmund, Ole and Poulios, Konstantinos},
+  journal = {Computational Mechanics},
+  volume  = {73},
+  number  = {4},
+  pages   = {967--981},
+  year    = {2023},
+  doi     = {10.1007/s00466-023-02396-7}
+}
+
+@article{moes1999finite,
+  title   = {A finite element method for crack growth without remeshing},
+  author  = {Mo{\"e}s, Nicolas and Dolbow, John and Belytschko, Ted},
+  journal = {International Journal for Numerical Methods in Engineering},
+  volume  = {46},
+  number  = {1},
+  pages   = {131--150},
+  year    = {1999},
+  doi     = {10.1002/(SICI)1097-0207(19990910)46:1<131::AID-NME726>3.0.CO;2-J}
+}
+
+@article{liu2009esfem,
+  title   = {An edge-based smoothed finite element method ({ES-FEM}) for static, free and forced vibration analyses of solids},
+  author  = {Liu, G. R. and Nguyen-Thoi, T. and Lam, K. Y.},
+  journal = {Journal of Sound and Vibration},
+  volume  = {320},
+  number  = {4--5},
+  pages   = {1100--1130},
+  year    = {2009},
+  doi     = {10.1016/j.jsv.2008.08.027}
+}
+
+@article{melro2013micromechanical,
+  title   = {Micromechanical analysis of polymer composites reinforced by unidirectional fibres: Part {I} -- Constitutive modelling},
+  author  = {Melro, A. R. and Camanho, P. P. and Andrade Pires, F. M. and Pinho, S. T.},
+  journal = {International Journal of Solids and Structures},
+  volume  = {50},
+  number  = {11--12},
+  pages   = {1897--1905},
+  year    = {2013},
+  doi     = {10.1016/j.ijsolstr.2013.02.009}
+}
+
+@article{bazant1983crack,
+  title   = {Crack band theory for fracture of concrete},
+  author  = {Ba{\v{z}}ant, Zden{\v{e}}k P. and Oh, B. H.},
+  journal = {Mat{\'e}riaux et Constructions},
+  volume  = {16},
+  number  = {3},
+  pages   = {155--177},
+  year    = {1983},
+  doi     = {10.1007/BF02486267}
+}
+
+@article{miehe2002anisotropic,
+  title   = {Anisotropic additive plasticity in the logarithmic strain space: modular kinematic formulation and implementation based on incremental minimization principles for standard materials},
+  author  = {Miehe, C. and Apel, N. and Lambrecht, M.},
+  journal = {Computer Methods in Applied Mechanics and Engineering},
+  volume  = {191},
+  number  = {47--48},
+  pages   = {5383--5425},
+  year    = {2002},
+  doi     = {10.1016/S0045-7825(02)00438-3}
+}
+
+@article{knoppel2015stripe,
+  title   = {Stripe patterns on surfaces},
+  author  = {Kn{\"o}ppel, Felix and Crane, Keenan and Pinkall, Ulrich and Schr{\"o}der, Peter},
+  journal = {ACM Transactions on Graphics},
+  volume  = {34},
+  number  = {4},
+  pages   = {39:1--39:11},
+  year    = {2015},
+  doi     = {10.1145/2767000}
+}
+```
+
+</details>
 
 ## License
 

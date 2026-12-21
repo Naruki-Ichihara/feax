@@ -15,6 +15,7 @@ authors:
     orcid: "https://orcid.org/0000-0003-0708-3796"
 version: 1.0.1
 date-released: 2026-12-21
+doi: "10.5281/zenodo.25477766"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Naruki-Ichihara/feax"
 url: "https://naruki-ichihara.github.io/feax/"
