@@ -31,14 +31,25 @@ Currently provides:
   constitutive law on the interface-conforming sub-cell quadrature with a
   pluggable enrichment (:class:`ShiftedHeaviside`, :class:`Heaviside`,
   :class:`ShiftedAbs`, :class:`ModifiedAbs`).
+* :mod:`feax.experimental.smoothed_strain` — locking-free linear tetrahedra on
+  the mesh as it is: edge-based smoothed strain (ES-FEM, optionally split by
+  phase) and nodal volumetric strain (ANP) in :class:`SmoothedStrainProblem`,
+  a Problem subclass with its own energy / residual and an exact tangent
+  assembled on the device (:class:`SmoothedTangent`, optionally ``PᵀKP``).
+* :mod:`feax.experimental.arclength` — arc-length continuation built from
+  user residual and tangent (or linearization) functions
+  (:func:`arclength_solver`), for problems feax does not assemble itself.
 """
 
+from . import arclength
 from . import cmg
 from . import mma
 from . import narrowband
+from . import smoothed_strain
 from . import stripe
 from . import xfem
 from . import xfem_crack
+from .arclength import arclength_solver
 from .cmg import (
     KernelMaterial,
     Material,
@@ -66,6 +77,12 @@ from .stripe import (
     line_field_angle,
     smooth_line_field,
 )
+from .smoothed_strain import (
+    SmoothedStrainProblem,
+    SmoothedTangent,
+    SmoothingOptions,
+    smoothed_strain_problem,
+)
 from .xfem_crack import (
     CrackProblem,
     CrackSpace,
@@ -87,12 +104,16 @@ from .xfem import (
 )
 
 __all__ = [
+    'arclength',
     'cmg',
     'mma',
     'narrowband',
+    'smoothed_strain',
     'stripe',
     'xfem',
     'xfem_crack',
+    # arclength
+    'arclength_solver',
     # cmg
     'NarrowBandCMG',
     'Material',
@@ -132,6 +153,11 @@ __all__ = [
     'line_field_angle',
     'field_index',
     'smooth_line_field',
+    # smoothed_strain
+    'SmoothingOptions',
+    'SmoothedStrainProblem',
+    'SmoothedTangent',
+    'smoothed_strain_problem',
     # xfem_crack
     'CrackSpace',
     'CrackProblem',
