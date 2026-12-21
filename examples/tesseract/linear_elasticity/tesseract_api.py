@@ -3,8 +3,17 @@
 Template for wrapping a feax solve behind the Tesseract interface
 (https://github.com/pasteurlabs/tesseract-core): the mesh, the boundary
 conditions and the material arrive as arrays, ``apply`` returns the
-displacement and the compliance, and ``vector_jacobian_product`` their
-gradients w.r.t. the Young's modulus of every cell and the tractions.
+displacement and the compliance, ``vector_jacobian_product`` their
+gradients w.r.t. the Young's modulus of every cell and the tractions, and
+``jacobian_vector_product`` the directional derivatives. With
+``abstract_eval`` these are the endpoints Tesseract-JAX needs, so the
+Tesseract is a JAX primitive to its callers: ``apply_tesseract`` composes with
+``jax.jit``, ``jax.grad`` / ``jax.vjp``, ``jax.jvp`` and ``jax.vmap``
+(``vmap_method="sequential"``). Serve it in its own process
+(``Tesseract.from_source``, ``from_image`` or ``from_url``): the endpoints run
+JAX, which must not happen inside the caller's JAX program
+(``Tesseract.from_tesseract_api`` runs them in the caller's FFI callbacks and
+can deadlock).
 
 One compiled solve serves every mesh of the same size
 -----------------------------------------------------
@@ -41,6 +50,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from pydantic import BaseModel, Field
+from feax.solvers.options import MatrixProperty, resolve_direct_solver
 from tesseract_core.runtime import Array, Differentiable, Float64, Int32, ShapeDType
 
 MAX_COMPILED = 4   # compiled programs kept, one per set of array sizes
@@ -141,7 +151,7 @@ def _signature(tree):
 
 
 _mesh_cache: dict = {}                    # the mesh of the previous call
-_compiled: "OrderedDict[Any, tuple]" = OrderedDict()   # array sizes -> (forward, pullback)
+_compiled: "OrderedDict[Any, tuple]" = OrderedDict()   # array sizes -> (forward, pullback, pushforward)
 stats = {"host_setups": 0, "traces": 0}   # read by the tests
 
 
@@ -154,12 +164,14 @@ def _compile(problem, bc, ts, n_load_groups):
                               traced_params=sample, traced_structure=ts)
     n_nodes = problem.fes[0].num_total_nodes
 
-    def forward(E, nu, tractions, bc, ts):
-        stats["traces"] += 1            # runs only while JAX traces
+    def params_of(E, nu, tractions, ts):
         surface_vars = [(jnp.broadcast_to(tractions[g], q.shape[:2] + (3,)),)
                         for g, q in enumerate(ts.physical_surface_quad_points)]
-        params = fe.TracedParams(volume_vars=(E, jnp.full_like(E, nu)), surface_vars=surface_vars)
-        sol = solver(params, None, bc=bc, traced_structure=ts)
+        return fe.TracedParams(volume_vars=(E, jnp.full_like(E, nu)), surface_vars=surface_vars)
+
+    def forward(E, nu, tractions, bc, ts):
+        stats["traces"] += 1            # runs only while JAX traces
+        sol = solver(params_of(E, nu, tractions, ts), None, bc=bc, traced_structure=ts)
         u = jnp.reshape(getattr(sol, "dofs", sol)[:3 * n_nodes], (n_nodes, 3))
         return u, _compliance(u, ts, tractions)
 
@@ -167,7 +179,25 @@ def _compile(problem, bc, ts, n_load_groups):
         _, vjp = jax.vjp(lambda E_, t_: forward(E_, nu, t_, bc, ts), E, tractions)
         return vjp(cotangents)
 
-    return jax.jit(forward), jax.jit(pullback)
+    # Forward mode. feax solvers carry a custom VJP (the adjoint), which JAX
+    # cannot push tangents through, so the directional derivative is taken
+    # from the linearization of the BC-applied residual r(u; p) = 0 at the
+    # solution: du = -K⁻¹ (∂r/∂p) v, one extra solve with the same direct solver.
+    direct = fe.create_linear_solve_fn(resolve_direct_solver(
+        fe.DirectSolverOptions(), MatrixProperty.SYMMETRIC, problem.matrix_view))
+
+    def pushforward(E, nu, tractions, bc, ts, tangents):
+        dE, dt = tangents
+        u, _ = forward(E, nu, tractions, bc, ts)
+        u_flat = u.reshape(-1)
+        residual = lambda E_, t_: solver.residual(u_flat, params_of(E_, nu, t_, ts), bc, ts)
+        _, dr = jax.jvp(residual, (E, tractions), (dE, dt))
+        K = solver.assemble(u_flat, params_of(E, nu, tractions, ts), bc, ts)
+        du = jnp.reshape(direct(K, -dr, None), (n_nodes, 3))
+        _, dc = jax.jvp(lambda u_, t_: _compliance(u_, ts, t_), (u, tractions), (du, dt))
+        return du, dc
+
+    return jax.jit(forward), jax.jit(pullback), jax.jit(pushforward)
 
 
 def _solver_for(inputs: dict):
@@ -204,16 +234,16 @@ def _solver_for(inputs: dict):
 
 
 def _arguments(inputs: dict):
-    (forward, pullback), bc, ts = _solver_for(inputs)
+    fns, bc, ts = _solver_for(inputs)
     E = jnp.asarray(inputs["youngs_modulus"], dtype=jnp.float64)
     tractions = jnp.asarray(inputs["tractions"], dtype=jnp.float64)
-    return forward, pullback, (E, float(inputs["poisson_ratio"]), tractions, bc, ts)
+    return fns, (E, float(inputs["poisson_ratio"]), tractions, bc, ts)
 
 
 # ── Tesseract endpoints ──────────────────────────────────────────────────────
 
 def apply(inputs: InputSchema) -> OutputSchema:
-    forward, _, args = _arguments(inputs.model_dump())
+    (forward, _, _), args = _arguments(inputs.model_dump())
     displacement, compliance = forward(*args)
     return {"displacement": np.asarray(displacement), "compliance": np.asarray(compliance)}
 
@@ -222,7 +252,7 @@ def vector_jacobian_product(inputs: InputSchema, vjp_inputs: set[str], vjp_outpu
                             cotangent_vector: dict[str, Any]) -> dict[str, Any]:
     assert vjp_inputs <= {"youngs_modulus", "tractions"}
     assert vjp_outputs <= {"displacement", "compliance"}
-    _, pullback, args = _arguments(inputs.model_dump())
+    (_, pullback, _), args = _arguments(inputs.model_dump())
     n_nodes = np.shape(inputs.points)[0]
     cotangents = (
         jnp.asarray(cotangent_vector["displacement"], dtype=jnp.float64)
@@ -233,6 +263,23 @@ def vector_jacobian_product(inputs: InputSchema, vjp_inputs: set[str], vjp_outpu
     d_E, d_tractions = pullback(*args, cotangents)
     grads = {"youngs_modulus": np.asarray(d_E), "tractions": np.asarray(d_tractions)}
     return {name: grads[name] for name in vjp_inputs}
+
+
+def jacobian_vector_product(inputs: InputSchema, jvp_inputs: set[str], jvp_outputs: set[str],
+                            tangent_vector: dict[str, Any]) -> dict[str, Any]:
+    assert jvp_inputs <= {"youngs_modulus", "tractions"}
+    assert jvp_outputs <= {"displacement", "compliance"}
+    (_, _, pushforward), args = _arguments(inputs.model_dump())
+    E, _, tractions = args[:3]
+    tangents = (
+        jnp.asarray(tangent_vector["youngs_modulus"], dtype=jnp.float64)
+        if "youngs_modulus" in jvp_inputs else jnp.zeros_like(E),
+        jnp.asarray(tangent_vector["tractions"], dtype=jnp.float64)
+        if "tractions" in jvp_inputs else jnp.zeros_like(tractions),
+    )
+    d_displacement, d_compliance = pushforward(*args, tangents)
+    out = {"displacement": np.asarray(d_displacement), "compliance": np.asarray(d_compliance)}
+    return {name: out[name] for name in jvp_outputs}
 
 
 def abstract_eval(abstract_inputs):
