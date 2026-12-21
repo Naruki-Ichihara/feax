@@ -177,11 +177,20 @@ class ArcLengthSolver:
             qb = 2.0 * (float(w @ b) + psi ** 2 * dlam)
             qc = float(w @ w) + psi ** 2 * dlam ** 2 - ds ** 2
             disc = qb * qb - 4.0 * qa * qc
-            if disc < 0.0:
-                break                      # the sphere misses the linearized path: step too long
-            roots = [(-qb + sgn * disc ** 0.5) / (2.0 * qa) for sgn in (1.0, -1.0)]
-            # the root whose increment turns least from the current one
-            ddlam = max(roots, key=lambda r: float(dx @ (w + r * b)) + psi ** 2 * dlam * (dlam + r))
+            if disc >= 0.0:
+                roots = [(-qb + sgn * disc ** 0.5) / (2.0 * qa) for sgn in (1.0, -1.0)]
+                # the root whose increment turns least from the current one
+                ddlam = max(roots, key=lambda r: float(dx @ (w + r * b)) + psi ** 2 * dlam * (dlam + r))
+            else:
+                # The sphere misses the linearized path. Near a limit point both tangent
+                # solves are large and nearly parallel (the near-null mode), so the
+                # quadratic has no real root although the step is fine: fall back to the
+                # linearized constraint (Ramm's updated normal plane), the correction
+                # orthogonal to the current increment, which cancels that mode.
+                denom = float(dx @ b) + psi ** 2 * dlam
+                if denom == 0.0:
+                    break
+                ddlam = -float(dx @ a) / denom
             dx = w + ddlam * b
             dlam = dlam + ddlam
 
