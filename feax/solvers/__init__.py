@@ -14,7 +14,7 @@ from .common import (
 )
 from .amg import rigid_body_modes
 from .batched import BatchedNewtonInfo, BatchedSolveInfo, batched_pcg, batched_spmv
-from .preconditioners import AMGOptions, AMGPreconditioner, LinearOperator, amg, jacobi, shared_factor
+from .preconditioners import AMGOptions, AMGPreconditioner, LinearOperator, amg, amg_from_matrix, jacobi, shared_factor
 from .linear import create_linear_solver, linear_solve
 from .newton import (
     create_newton_solver,
@@ -63,6 +63,7 @@ __all__ = [
     "AMGPreconditioner",
     "LinearOperator",
     "amg",
+    "amg_from_matrix",
     "jacobi",
     "shared_factor",
     "BatchedNewtonInfo",

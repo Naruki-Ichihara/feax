@@ -431,6 +431,14 @@ class AMGOptions:
                 )
 
 
+class _SplitCache(dict):
+    """BlockSplits by pattern, shared by an AMG preconditioner and its rebuilds.
+    Compared by identity: it sits in the pytree's static data, so a rebuilt
+    preconditioner keeps the jit cache key of the first."""
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
+
+
 @jax.tree_util.register_pytree_node_class
 class AMGPreconditioner:
     """A built AMG hierarchy as a preconditioner (``preconditioner(op) -> M``).
@@ -447,10 +455,17 @@ class AMGPreconditioner:
     eliminate the global unknowns exactly (Schur complement); called as a
     plain preconditioner of the whole reduced operator it acts block-diagonally,
     one cycle on the nodal block and ``Kgg⁻¹`` (of the sample) on the rest.
+
+    The hierarchy may be built from a different matrix than the operator it
+    preconditions (:func:`amg_from_matrix`, or :meth:`rebuild` with any
+    matrix): e.g. the element-wise tangent of a problem whose own tangent is
+    too wide for a good coarsening. ``split`` always belongs to the operator's
+    pattern; a matrix of another pattern gets its own split, made once per
+    pattern and kept with the preconditioner.
     """
 
     def __init__(self, hierarchy, options: AMGOptions, problem, bc, projection=None,
-                 split=None, global_inv=None):
+                 split=None, global_inv=None, _splits=None):
         self.hierarchy = hierarchy
         self.options = options
         self.problem = problem
@@ -458,16 +473,45 @@ class AMGPreconditioner:
         self.projection = projection
         self.split = split
         self.global_inv = global_inv
+        # BlockSplits by pattern of the matrices the hierarchy is built from;
+        # shared by every rebuilt preconditioner (a split is a host pass over
+        # the pattern).
+        self._splits = _SplitCache() if _splits is None else _splits
+        if split is not None and split.pattern_key is not None:
+            self._splits.setdefault(split.pattern_key, split)
 
     # pytree: the hierarchy's arrays are the leaves, everything else is static
+    # (the split's index maps are leaves too: arguments, not compiled-in constants)
     def tree_flatten(self):
-        return ((self.hierarchy, self.global_inv),
-                (self.options, self.problem, self.bc, self.projection, self.split))
+        return ((self.hierarchy, self.global_inv, self.split),
+                (self.options, self.problem, self.bc, self.projection, self._splits))
 
     @classmethod
     def tree_unflatten(cls, aux, children):
-        options, problem, bc, projection, split = aux
-        return cls(children[0], options, problem, bc, projection, split, children[1])
+        options, problem, bc, projection, splits = aux
+        hierarchy, global_inv, split = children
+        obj = cls.__new__(cls)
+        obj.hierarchy, obj.global_inv, obj.split = hierarchy, global_inv, split
+        obj.options, obj.problem, obj.bc, obj.projection = options, problem, bc, projection
+        obj._splits = splits
+        return obj
+
+    def split_for(self, A):
+        """The :class:`~feax.solvers.schur.BlockSplit` of the pattern of the
+        (whole reduced) CSR matrix ``A``, with this preconditioner's global
+        unknowns; made on first use and kept."""
+        from .schur import BlockSplit, pattern_key
+        # fast path: assemblers hand out the same index arrays every time
+        # (kept referenced here, so their ids stay theirs)
+        ident = ("id", id(A.indptr), id(A.indices))
+        hit = self._splits.get(ident)
+        if hit is not None and hit[0] is A.indptr and hit[1] is A.indices:
+            return hit[2]
+        key = pattern_key(A.indptr, A.indices)
+        if key not in self._splits:
+            self._splits[key] = BlockSplit.from_operator(A, self.split.g)
+        self._splits[ident] = (A.indptr, A.indices, self._splits[key])
+        return self._splits[key]
 
     def nodal(self):
         """One cycle of the hierarchy: the preconditioner of the operator it
@@ -491,16 +535,18 @@ class AMGPreconditioner:
 
     def rebuild(self, A) -> "AMGPreconditioner":
         """A new preconditioner whose hierarchy is built from the concrete
-        (BC-applied) CSR operator ``A`` — host-side, not traceable. With a
-        ``split``, ``A`` may be the whole reduced operator or its nodal block."""
+        (BC-applied) CSR matrix ``A`` — host-side, not traceable. With a
+        ``split``, ``A`` may be a whole reduced matrix (the operator, or another
+        matrix of any pattern: see :meth:`split_for`) or a nodal block."""
         from .amg import build_amg_hierarchy
         if isinstance(A, LinearOperator):
             A = A.csr
         if self.split is not None and A.shape[0] == self.split.n:
-            A = self.split.nodal(A)
+            A = self.split_for(A).nodal(A)
         return AMGPreconditioner(
             build_amg_hierarchy(self.problem, self.bc, A, self.options),
-            self.options, self.problem, self.bc, self.projection, self.split, self.global_inv)
+            self.options, self.problem, self.bc, self.projection, self.split, self.global_inv,
+            self._splits)
 
     def __repr__(self):
         return f"AMGPreconditioner(levels={len(self.hierarchy.levels)}, options={self.options})"
@@ -573,22 +619,71 @@ def amg(problem, bc, traced_params, options: Optional[AMGOptions] = None, *,
         _, J_mv = matfree(initial, traced_params, bc, traced_structure)
         sample = reduced_assembler(P, problem)(
             lambda v: P.T @ J_mv(P @ v), initial, traced_params, bc, traced_structure)
-        build_options = _reduced_amg_options(options, problem, bc, P, int(P.shape[1]))
-        g = global_columns(P)
-        if g.size:
-            # dense macroscopic-strain rows/columns: build on the nodal block
-            split = BlockSplit.from_operator(sample, g)
-            _, _, _, Kgg = split.split(sample)
-            ns = build_options.near_nullspace
-            if ns is not None and not isinstance(ns, str):
-                build_options = dataclasses.replace(build_options,
-                                                    near_nullspace=split.restrict_rows(ns))
-            hierarchy = build_amg_hierarchy(problem, bc, split.nodal(sample), build_options)
-            return AMGPreconditioner(hierarchy, build_options, problem, bc, projection,
-                                     split, jnp.linalg.inv(Kgg))
+        return amg_from_matrix(problem, bc, sample, options, projection=P)
 
     hierarchy = build_amg_hierarchy(problem, bc, sample, build_options)
     return AMGPreconditioner(hierarchy, build_options, problem, bc, projection)
+
+
+def amg_from_matrix(problem, bc, matrix, options: Optional[AMGOptions] = None, *,
+                    projection=None, operator=None) -> AMGPreconditioner:
+    """An AMG preconditioner whose hierarchy is built from a given CSR ``matrix``.
+
+    Nothing is assembled: ``matrix`` is any BC-applied CSR matrix (reduced,
+    ``PᵀAP``, when ``projection`` is given), and need not be the operator the
+    preconditioner is applied to. Typical use: the operator is wide (a
+    smoothed-strain tangent couples the nodes around every edge) while a
+    narrower matrix of the same problem — its element-wise tangent — coarsens
+    well. ``problem`` and ``bc`` give only the rigid-body near-null-space (mesh
+    coordinates, Dirichlet rows), so any problem with the mesh will do.
+
+    With a projection whose global columns are macroscopic strains, the
+    hierarchy is built on the nodal block of ``matrix`` and the returned
+    preconditioner carries the :class:`~feax.solvers.schur.BlockSplit` of the
+    ``operator`` pattern (default: that of ``matrix``) for the exact
+    elimination of the global unknowns (:func:`feax.solvers.schur.amg_schur_solver`).
+    Rebuild later with :meth:`AMGPreconditioner.rebuild` from a matrix of
+    either pattern.
+    """
+    from .amg import build_amg_hierarchy
+    if options is None:
+        options = AMGOptions()
+    if not isinstance(options, AMGOptions):
+        raise TypeError(f"options must be AMGOptions, got {type(options).__name__}.")
+    if isinstance(matrix, LinearOperator):
+        matrix = matrix.csr
+    if projection is None:
+        hierarchy = build_amg_hierarchy(problem, bc, matrix, options)
+        return AMGPreconditioner(hierarchy, options, problem, bc, None)
+
+    from .reduced import _reduced_amg_options
+    from .schur import BlockSplit, global_columns, pattern_key
+    P = projection
+    n_red = int(P.shape[1])
+    if matrix.shape[0] != n_red:
+        raise ValueError(f"matrix has {matrix.shape[0]} rows; the projection has {n_red} columns")
+    build_options = _reduced_amg_options(options, problem, bc, P, n_red)
+    g = global_columns(P)
+    if not g.size:
+        hierarchy = build_amg_hierarchy(problem, bc, matrix, build_options)
+        return AMGPreconditioner(hierarchy, build_options, problem, bc, projection)
+    # dense macroscopic-strain rows/columns: build on the nodal block
+    build_split = BlockSplit.from_operator(matrix, g)
+    split = build_split
+    if operator is not None:
+        if isinstance(operator, LinearOperator):
+            operator = operator.csr
+        if pattern_key(operator.indptr, operator.indices) != build_split.pattern_key:
+            split = BlockSplit.from_operator(operator, g)
+    _, _, _, Kgg = build_split.split(matrix)
+    ns = build_options.near_nullspace
+    if ns is not None and not isinstance(ns, str):
+        build_options = dataclasses.replace(build_options,
+                                            near_nullspace=build_split.restrict_rows(ns))
+    hierarchy = build_amg_hierarchy(problem, bc, build_split.nodal(matrix), build_options)
+    return AMGPreconditioner(hierarchy, build_options, problem, bc, projection, split,
+                             jnp.linalg.inv(Kgg),
+                             _SplitCache({build_split.pattern_key: build_split}))
 
 
 __all__ = [
@@ -596,6 +691,7 @@ __all__ = [
     "AMGPreconditioner",
     "LinearOperator",
     "amg",
+    "amg_from_matrix",
     "jacobi",
     "shared_factor",
     "as_pytree",
