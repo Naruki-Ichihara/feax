@@ -55,11 +55,12 @@ Usage
     u_nodes = space.nodal_displacement(problem, sol)
     x_q, u_q, phi_q = space.quad_fields(problem, sol)  # both sides of the interface
 
-Scope of this first version: 2D (``TRI3``, ``QUAD4``), one level set, one
-enrichment per node (``Enrichment.n_funcs == 1``; the DOF layout already
-allows more, e.g. crack-tip branch functions), bulk terms only (an interface
-cohesive law is the natural next addition: the cut segments are available from
-the same preprocessing).
+Scope: 2D (``TRI3``, ``QUAD4``) and 3D (``TET4``: cut tetrahedra are split
+into sub-tetrahedra on each side of the plane, the interface polygon into at
+most two triangles for the cohesive zone), one level set, one enrichment per
+node (``Enrichment.n_funcs == 1``; the DOF layout already allows more, e.g.
+crack-tip branch functions), a cohesive zone on the interface
+(:class:`CohesiveZone`).  :meth:`XFEMSpace.remesh` is 2D only.
 """
 from __future__ import annotations
 
@@ -402,11 +403,85 @@ def _shape_quad4(xi):
     return N, np.stack([dNdr, dNds], axis=-1)
 
 
-_SHAPE_FNS = {"TRI3": _shape_tri3, "QUAD4": _shape_quad4}
+def _shape_tet4(xi):
+    """Unit tetrahedron, nodes (0,0,0), (1,0,0), (0,1,0), (0,0,1).  xi: (nq, 3)."""
+    r, s, t = xi[:, 0], xi[:, 1], xi[:, 2]
+    N = np.stack([1.0 - r - s - t, r, s, t], axis=1)
+    dN = np.broadcast_to(np.array([[-1.0, -1.0, -1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+                         (xi.shape[0], 4, 3))
+    return N, dN
+
+
+_SHAPE_FNS = {"TRI3": _shape_tri3, "QUAD4": _shape_quad4, "TET4": _shape_tet4}
+_DIM = {"TRI3": 2, "QUAD4": 2, "TET4": 3}
 
 # Reference vertices and the triangulation used for the cut quadrature.
 _REF_TRI3 = onp.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
 _REF_QUAD4 = onp.array([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
+_REF_TET4 = onp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+_TET_EDGES = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
+
+
+def _tet_rule(npts: int) -> Tuple[onp.ndarray, onp.ndarray]:
+    """Quadrature on the unit tetrahedron, weights summing to its volume 1/6."""
+    if npts == 1:
+        return onp.array([[0.25, 0.25, 0.25]]), onp.array([1 / 6])
+    if npts == 4:   # degree 2
+        a, b = 0.5854101966249685, 0.1381966011250105
+        pts = onp.array([[b, b, b], [a, b, b], [b, a, b], [b, b, a]])
+        return pts, onp.full(4, 1 / 24)
+    raise ValueError("tet_rule must be 1 or 4 points")
+
+
+def _tet_volume(t: onp.ndarray) -> float:
+    return abs(onp.linalg.det(onp.stack([t[1] - t[0], t[2] - t[0], t[3] - t[0]]))) / 6.0
+
+
+def _cut_tet(v: onp.ndarray, p: onp.ndarray) -> list:
+    """Split tetrahedron ``v`` (4, 3) by the zero plane of the linear field ``p`` (4,).
+
+    Each side of the plane is a convex polyhedron (a tetrahedron, or a prism
+    with 6 vertices); it is split into tetrahedra by a Delaunay triangulation of
+    its vertices.  Returns ``[v]`` if uncut.  ``p`` must have no exact zeros.
+    """
+    s = onp.sign(p)
+    if onp.all(s == s[0]):
+        return [v]
+    from scipy.spatial import Delaunay
+    cut = [v[i] + p[i] / (p[i] - p[j]) * (v[j] - v[i]) for i, j in _TET_EDGES if s[i] != s[j]]
+    vol = _tet_volume(v)
+    out = []
+    for side in (1.0, -1.0):
+        P = onp.array([v[i] for i in range(4) if s[i] == side] + cut)
+        for simplex in Delaunay(P).simplices:
+            t = P[simplex]
+            if _tet_volume(t) > 1e-12 * vol:
+                out.append(t)
+    return out
+
+
+def _sub_tet_points(tet: onp.ndarray, rule_pts, rule_w):
+    """Map a unit-tetrahedron rule onto sub-tetrahedron ``tet`` (4, 3) in parent coords."""
+    E = onp.stack([tet[1] - tet[0], tet[2] - tet[0], tet[3] - tet[0]], axis=1)   # (3, 3)
+    pts = tet[0][None, :] + rule_pts @ E.T
+    return pts, rule_w * abs(onp.linalg.det(E))
+
+
+def _interface_polygon(p: onp.ndarray) -> onp.ndarray:
+    """Vertices (reference coords, ordered around the polygon) of the zero
+    plane of ``p`` (4,) inside the unit tetrahedron: a triangle or a quad."""
+    s = onp.sign(p)
+    v = _REF_TET4
+    Q = onp.array([v[i] + p[i] / (p[i] - p[j]) * (v[j] - v[i]) for i, j in _TET_EDGES if s[i] != s[j]])
+    c = Q.mean(axis=0)
+    n = onp.cross(Q[1] - Q[0], Q[2] - Q[0])
+    if len(Q) == 4 and onp.linalg.norm(n) < 1e-14:
+        n = onp.cross(Q[1] - Q[0], Q[3] - Q[0])
+    n = n / onp.linalg.norm(n)
+    e1 = (Q[0] - c) / onp.linalg.norm(Q[0] - c)
+    e2 = onp.cross(n, e1)
+    ang = onp.arctan2((Q - c) @ e2, (Q - c) @ e1)
+    return Q[onp.argsort(ang)]
 
 
 def _triangle_rule(npts: int) -> Tuple[onp.ndarray, onp.ndarray]:
@@ -501,6 +576,10 @@ def _chord(ele_type: str, p: onp.ndarray):
 def _shape_np(ele_type: str, xi) -> onp.ndarray:
     """Host (numpy) shape functions at reference points xi (m, 2) -> (m, nn).
     Used by the host-side geometry, where per-call JAX dispatch would dominate."""
+    if ele_type == "TET4":
+        xi = onp.asarray(xi, dtype=onp.float64).reshape(-1, 3)
+        r, s, t = xi[:, 0], xi[:, 1], xi[:, 2]
+        return onp.stack([1.0 - r - s - t, r, s, t], axis=1)
     xi = onp.asarray(xi, dtype=onp.float64).reshape(-1, 2)
     r, s = xi[:, 0], xi[:, 1]
     if ele_type == "TRI3":
@@ -511,7 +590,7 @@ def _shape_np(ele_type: str, xi) -> onp.ndarray:
 
 
 def _interp_cell_batch(ele_type: str, xi: onp.ndarray, nodal: onp.ndarray) -> onp.ndarray:
-    """Row-wise interpolation: xi (m, 2), nodal (m, nn, k) -> (m, k)."""
+    """Row-wise interpolation: xi (m, dim), nodal (m, nn, k) -> (m, k)."""
     return onp.einsum("ma,mak->mk", _shape_np(ele_type, xi), nodal)
 
 
@@ -593,18 +672,19 @@ class XFEMSpace:
 
     def __init__(self, mesh: Mesh, phi, enrichment: Enrichment, vec: int = 2,
                  ele_type: str = "TRI3", tri_rule: int = 3, threshold: float = 1e-3,
-                 psi=None, cohesive: Optional[CohesiveZone] = None):
+                 psi=None, cohesive: Optional[CohesiveZone] = None, tet_rule: int = 4):
         if ele_type not in _SHAPE_FNS:
-            raise NotImplementedError(f"XFEMSpace supports TRI3 and QUAD4, got {ele_type}")
+            raise NotImplementedError(f"XFEMSpace supports TRI3, QUAD4 and TET4, got {ele_type}")
         self.mesh = mesh
         self.ele_type = ele_type
         self.enrichment = enrichment
         self.vec = int(vec)
-        self.dim = 2
+        self.dim = _DIM[ele_type]
         self.tri_rule = int(tri_rule)
+        self.tet_rule = int(tet_rule)
         self.threshold = float(threshold)
 
-        points = onp.asarray(mesh.points, dtype=onp.float64)[:, :2]
+        points = onp.asarray(mesh.points, dtype=onp.float64)[:, :self.dim]
         cells = onp.asarray(mesh.cells, dtype=onp.int64)
         self.points = points
         self.cells = cells
@@ -618,14 +698,23 @@ class XFEMSpace:
         crossed = onp.any(sgn != sgn[:, :1], axis=1)
         self.segments_ref = onp.full((self.num_cells, 2, 2), onp.nan)
         self.segments = onp.full((self.num_cells, 2, 2), onp.nan)
+        # 3D: the interface polygon of each crossed cell (reference coords) and its centre
+        self.polygons_ref = {}
+        self.center_ref = onp.full((self.num_cells, self.dim), onp.nan)
         chord_psi = onp.full(self.num_cells, -1.0)
         self.psi = None if psi is None else onp.asarray(psi, dtype=onp.float64).reshape(-1)
         if self.psi is not None and self.psi.shape[0] != self.num_nodes:
             raise ValueError(f"psi has {self.psi.shape[0]} entries for {self.num_nodes} nodes")
         for c in onp.flatnonzero(crossed):
-            xi_pts, t_pts = _chord(ele_type, self.phi[cells[c]])
-            self.segments_ref[c] = xi_pts
-            self.segments[c] = _interp_cell(ele_type, xi_pts, points[cells[c]])
+            if self.dim == 3:
+                poly = _interface_polygon(self.phi[cells[c]])
+                self.polygons_ref[int(c)] = poly
+                xi_pts = poly.mean(axis=0, keepdims=True)
+            else:
+                xi_pts, t_pts = _chord(ele_type, self.phi[cells[c]])
+                self.segments_ref[c] = xi_pts
+                self.segments[c] = _interp_cell(ele_type, xi_pts, points[cells[c]])
+            self.center_ref[c] = xi_pts.mean(axis=0)
             if self.psi is not None:
                 chord_psi[c] = _interp_cell(ele_type, xi_pts, self.psi[cells[c]][:, None]).mean()
         self.interface_cells = crossed & (chord_psi < 0.0)
@@ -635,12 +724,13 @@ class XFEMSpace:
         self.cut_cells = crossed & onp.any(self.enriched_mask[cells], axis=1)
         self.segments_ref[~self.cut_cells] = onp.nan
         self.segments[~self.cut_cells] = onp.nan
+        self.center_ref[~self.cut_cells] = onp.nan
 
         # --- enrichment mesh: enriched nodes + phantom -----------------------
         self.phantom = self.num_enriched
         self.local = onp.full(self.num_nodes, self.phantom, dtype=onp.int32)
         self.local[self.enriched_mask] = onp.arange(self.num_enriched, dtype=onp.int32)
-        epoints = onp.full((self.num_enriched + 1, 2), onp.nan)
+        epoints = onp.full((self.num_enriched + 1, self.dim), onp.nan)
         epoints[:self.num_enriched] = points[self.enriched_mask]
         self.emesh = Mesh(epoints, self.local[cells], ele_type=ele_type)
 
@@ -677,8 +767,15 @@ class XFEMSpace:
         return out
 
     def _build_quadrature(self):
-        rule_pts, rule_w = _triangle_rule(self.tri_rule)
         per_cell = []
+        if self.dim == 3:
+            rule_pts, rule_w = _tet_rule(self.tet_rule)
+            for c in range(self.num_cells):
+                subs = _cut_tet(_REF_TET4, self.phi[self.cells[c]]) if self.cut_cells[c] else [_REF_TET4]
+                pts, ws = zip(*(_sub_tet_points(t, rule_pts, rule_w) for t in subs))
+                per_cell.append((onp.concatenate(pts), onp.concatenate(ws)))
+            return self._pad_quadrature(per_cell)
+        rule_pts, rule_w = _triangle_rule(self.tri_rule)
         for c in range(self.num_cells):
             p = self.phi[self.cells[c]]
             pts, ws = [], []
@@ -689,8 +786,11 @@ class XFEMSpace:
                     pts.append(xq)
                     ws.append(wq)
             per_cell.append((onp.concatenate(pts), onp.concatenate(ws)))
+        return self._pad_quadrature(per_cell)
+
+    def _pad_quadrature(self, per_cell):
         nq_max = max(len(w) for _, w in per_cell)
-        qpts = onp.zeros((self.num_cells, nq_max, 2))
+        qpts = onp.zeros((self.num_cells, nq_max, self.dim))
         qw = onp.zeros((self.num_cells, nq_max))
         for c, (xq, wq) in enumerate(per_cell):
             qpts[c, :len(wq)] = xq
@@ -701,6 +801,24 @@ class XFEMSpace:
         """Gauss points on the straight chord of each cohesive cell: reference
         coordinates (C, g, 2) and physical length weights (C, g)."""
         active = self.interface_cells if cz.on == "interface" else self.cut_cells
+        self.cohesive_cells = active
+        if self.dim == 3:
+            # the polygon (triangle or quad) fanned into <= 2 triangles, a triangle rule
+            # on each (n_gauss 1, 3 or 6 points per triangle; other values: 3)
+            npt = cz.n_gauss if cz.n_gauss in (1, 3, 6) else 3
+            rp, rw = _triangle_rule(npt)
+            iqpts = onp.zeros((self.num_cells, 2 * npt, 3))
+            iqw = onp.zeros((self.num_cells, 2 * npt))
+            for c in onp.flatnonzero(active):
+                Q = self.polygons_ref[int(c)]
+                Xc = self.points[self.cells[c]]
+                for k in range(len(Q) - 2):
+                    A, B, C = Q[0], Q[k + 1], Q[k + 2]
+                    iqpts[c, k * npt:(k + 1) * npt] = A + rp[:, :1] * (B - A) + rp[:, 1:] * (C - A)
+                    a, b, cc = _interp_cell("TET4", onp.array([A, B, C]), Xc)
+                    area = 0.5 * onp.linalg.norm(onp.cross(b - a, cc - a))
+                    iqw[c, k * npt:(k + 1) * npt] = 2.0 * area * rw
+            return iqpts, iqw
         g, w = onp.polynomial.legendre.leggauss(cz.n_gauss)       # on [-1, 1]
         iqpts = onp.zeros((self.num_cells, cz.n_gauss, 2))
         iqw = onp.zeros((self.num_cells, cz.n_gauss))
@@ -709,12 +827,13 @@ class XFEMSpace:
             iqpts[c] = a[None, :] + 0.5 * (g[:, None] + 1.0) * (b - a)[None, :]
             length = onp.linalg.norm(self.segments[c, 1] - self.segments[c, 0])
             iqw[c] = 0.5 * length * w
-        self.cohesive_cells = active
         return iqpts, iqw
 
     @property
     def num_interface_gauss(self) -> int:
-        return 0 if self.cohesive is None else self.cohesive.n_gauss
+        """Interface Gauss points per cell (2D: ``n_gauss`` on the chord; 3D: on
+        the polygon, padded to two triangles)."""
+        return 0 if self.cohesive is None else int(self.iqpts.shape[1])
 
     def zero_history(self):
         """Initial ``delta_max`` (num_cells, n_gauss) for the cohesive zone."""
@@ -770,20 +889,21 @@ class XFEMSpace:
         dm = (self.zero_history() if delta_max is None else np.asarray(delta_max))[idx]
         jump_fn = _interface_jump_fn(self, problem.unflatten_fn_dof)
         x_g, jump, normal = jax.vmap(jump_fn)(cs, X, phi, mask, ixi)      # (nc, g, ..)
-        g = cz.n_gauss
-        d, dn, dt = cz.opening(jump.reshape(-1, 2), normal.reshape(-1, 2))
+        g, D = self.num_interface_gauss, self.dim
+        d, dn, dt = cz.opening(jump.reshape(-1, D), normal.reshape(-1, D))
         t = cz.traction(d, dm.reshape(-1))
-        return dict(x=x_g.reshape(-1, 2), delta=d, delta_n=dn, delta_t=dt, traction=t,
-                    cell=onp.repeat(cells, g))
+        w = np.asarray(self.iqw)[idx].reshape(-1)        # 0 on padded points (3D)
+        return dict(x=x_g.reshape(-1, D), delta=d, delta_n=dn, delta_t=dt, traction=t,
+                    cell=onp.repeat(cells, g), weight=w)
 
     def current_opening(self, problem: Problem, sol):
         """Effective opening at the interface Gauss points as a (num_cells,
         n_gauss) array (zero outside the cohesive cells) — the ``delta_prev``
         of the next step for the viscous regularisation."""
         st = self.interface_state(problem, sol)
-        cur = np.zeros((self.num_cells, self.cohesive.n_gauss))
-        return cur.at[np.asarray(st["cell"]).reshape(-1, self.cohesive.n_gauss)[:, 0]].set(
-            st["delta"].reshape(-1, self.cohesive.n_gauss))
+        g = self.num_interface_gauss
+        cur = np.zeros((self.num_cells, g))
+        return cur.at[np.asarray(st["cell"]).reshape(-1, g)[:, 0]].set(st["delta"].reshape(-1, g))
 
     def update_history(self, delta_max, problem: Problem, sol):
         """``max(delta_max, current effective opening)`` (num_cells, n_gauss)."""
@@ -868,7 +988,7 @@ class XFEMSpace:
         calling the enrichment with ``phi = ±eps``.
         """
         cut = onp.flatnonzero(self.cut_cells)
-        xi_mid = np.asarray(self.segments_ref[cut].mean(axis=1))          # (nc, 2)
+        xi_mid = np.asarray(self.center_ref[cut])                         # (nc, dim)
         cs = self.cell_solution(problem, sol)[np.asarray(cut)]
         X = np.asarray(self._cell_X)[np.asarray(cut)]
         phi_n = np.asarray(self._cell_phi)[np.asarray(cut)]
@@ -944,6 +1064,8 @@ class XFEMSpace:
         (L, 2) vertex pairs along the opened interface (both faces).
         Write it with :func:`feax.utils.save_sol` on ``Mesh(points, cells, "TRI3")``.
         """
+        if self.dim != 2:
+            raise NotImplementedError("remesh is 2D only")
         if split not in ("all", "damaged", "none"):
             raise ValueError("split must be 'all', 'damaged' or 'none'")
         parent, ref, side, on_if = self._remesh_topology()
