@@ -10,10 +10,10 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "GPL-3.0-or-later"}
 authors = [
-    {name = "Naruki-Ichihara", email = "ichihara.naruki@nihon-u.ac.jp"},
+    {name = "Naruki-Ichihara", email = "ichihara-naruki@g.ecc.u-tokyo.ac.jp"},
 ]
 maintainers = [
-    {name = "Naruki-Ichihara", email = "ichihara.naruki@nihon-u.ac.jp"},
+    {name = "Naruki-Ichihara", email = "ichihara-naruki@g.ecc.u-tokyo.ac.jp"},
 ]
 keywords = ["JAX", "CUDA", "Simulation", "PINN", "finite-element", "FEA", "GPU"]
 classifiers = [

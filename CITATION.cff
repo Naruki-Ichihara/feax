@@ -10,7 +10,7 @@ abstract: >-
 authors:
   - family-names: Ichihara
     given-names: Naruki
-    email: ichihara.naruki@nihon-u.ac.jp
+    email: ichihara-naruki@g.ecc.u-tokyo.ac.jp
     affiliation: The University of Tokyo
     orcid: "https://orcid.org/0000-0003-0708-3796"
 version: 1.0.1
