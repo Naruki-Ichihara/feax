@@ -39,9 +39,17 @@ Currently provides:
 * :mod:`feax.experimental.arclength` — arc-length continuation built from
   user residual and tangent (or linearization) functions
   (:func:`arclength_solver`), for problems feax does not assemble itself.
+* :mod:`feax.experimental.cdm` — continuum damage mechanics at the integration
+  point: exchangeable plasticity (:class:`PlasticityModel`), damage activation
+  (:class:`DamageActivation`) and evolution (:class:`DamageEvolution`) parts, the
+  crack band regularisation, the Melro et al. (2013) epoxy law
+  (:func:`melro_epoxy`) as the reference implementation, and
+  :class:`CDMProblem`, whose per-quadrature-point state is a volume variable
+  committed after each converged load step.
 """
 
 from . import arclength
+from . import cdm
 from . import cmg
 from . import mma
 from . import narrowband
@@ -50,6 +58,30 @@ from . import stripe
 from . import xfem
 from . import xfem_crack
 from .arclength import arclength_solver
+from .cdm import (
+    CDMProblem,
+    DamageActivation,
+    DamageEvolution,
+    DamageModel,
+    DamagePlasticity,
+    ExponentialEvolution,
+    IsotropicElasticity,
+    MaxPrincipalStressActivation,
+    MelroEvolution,
+    NoPlasticity,
+    ParaboloidalActivation,
+    ParaboloidalPlasticity,
+    PlasticityModel,
+    cdm_problem,
+    crack_band_parameter,
+    integrate_strain_path,
+    linear_hardening,
+    melro_epoxy,
+    snap_back_length,
+    tabulated_hardening,
+    uniaxial_stress_path,
+    voce_hardening,
+)
 from .cmg import (
     KernelMaterial,
     Material,
@@ -105,6 +137,7 @@ from .xfem import (
 
 __all__ = [
     'arclength',
+    'cdm',
     'cmg',
     'mma',
     'narrowband',
@@ -114,6 +147,29 @@ __all__ = [
     'xfem_crack',
     # arclength
     'arclength_solver',
+    # cdm
+    'CDMProblem',
+    'DamageActivation',
+    'DamageEvolution',
+    'DamageModel',
+    'DamagePlasticity',
+    'ExponentialEvolution',
+    'IsotropicElasticity',
+    'MaxPrincipalStressActivation',
+    'MelroEvolution',
+    'NoPlasticity',
+    'ParaboloidalActivation',
+    'ParaboloidalPlasticity',
+    'PlasticityModel',
+    'cdm_problem',
+    'crack_band_parameter',
+    'integrate_strain_path',
+    'linear_hardening',
+    'melro_epoxy',
+    'snap_back_length',
+    'tabulated_hardening',
+    'uniaxial_stress_path',
+    'voce_hardening',
     # cmg
     'NarrowBandCMG',
     'Material',
