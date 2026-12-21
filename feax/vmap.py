@@ -1212,7 +1212,7 @@ def _newton_vmap(solver, in_axes, axes_tree, options, preconditioner, chunk, ret
 
 @jax.tree_util.register_pytree_node_class
 class ReducedStructure:
-    """Static structure of a reduced batch ``u = u0 + P x``: the full
+    r"""Static structure of a reduced batch ``u = u0 + P x``: the full
     :class:`~feax.TracedStructure` (``full``, may be None), the CSR pattern of
     ``PᵀJP`` (``csr_indptr``, ``csr_indices``, ``csr_diag_slots``), the map from
     the full CSR values to it (``reduce``: ``(PᵀJP)[r_slot] += weight *

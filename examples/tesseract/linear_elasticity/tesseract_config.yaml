@@ -1,13 +1,33 @@
 name: feax_linear_elasticity
-version: "0.1.0"
+version: "1.0.1"
 description: >
   Linear elasticity on a hexahedral mesh with feax: displacement and compliance
-  for a per-cell Young's modulus and surface tractions, with their gradients.
-  The mesh is an input; one compiled solve serves every mesh of the same size.
+  for a per-cell Young's modulus and surface tractions, with their derivatives
+  (vector-Jacobian and Jacobian-vector products). The mesh is an input; one
+  compiled solve serves every mesh of the same size.
 
-# CPU image: feax and JAX from PyPI (direct solver: SciPy's spsolve).
-# For the cuDSS direct solver on a GPU, build on the NVCR JAX image instead,
-# as feax's own Dockerfile does (pin the base image's JAX, install feax with
-# --no-deps and build spineax from source).
+# A small CPU image: Debian slim, Python 3.12, JAX for the CPU, and only the
+# packages a feax solve needs (numpy, scipy, fenics-basix). feax itself is
+# installed without its declared dependencies, which also pull in pyvista/VTK,
+# matplotlib, pandas, scikit-image, tetgen and h5py (about 1 GB more) for
+# meshing and output that this Tesseract never does. Site-packages come to
+# about 700 MB, 300 MB of which is jaxlib.
+#
+# For the cuDSS direct solver on a GPU, base the image on the NVCR JAX image
+# instead and follow feax's Dockerfile: pin the base image's JAX, install feax
+# with --no-deps and build spineax from source. That image is tens of GB.
 build_config:
+  requirements:
+    provider: uv-pip
+    python_version: "3.12"
   package_data: []
+  custom_build_steps:
+    # The run stage has pip but no git: install the tagged source archive.
+    - >-
+      RUN pip install --no-deps
+      "feax @ https://github.com/Naruki-Ichihara/feax/archive/refs/tags/v1.0.1.tar.gz"
+      && python -c "import feax; print('feax', feax.__version__)"
+
+env:
+  JAX_PLATFORMS: cpu
+  JAX_ENABLE_X64: "true"

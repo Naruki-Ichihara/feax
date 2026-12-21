@@ -1,0 +1,62 @@
+# Build the feax linear-elasticity Tesseract (examples/tesseract/linear_elasticity)
+# as a container image and publish it to GHCR, so that
+#
+#     Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:1.0.1")
+#
+# works without a local build. Runs on a version tag or by hand.
+name: Tesseract image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      SRC: examples/tesseract/linear_elasticity
+      IMAGE: ghcr.io/${{ github.repository_owner }}/feax-linear-elasticity
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the Tesseract SDK
+        run: pip install tesseract-core
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the Tesseract
+        id: build
+        run: |
+          VERSION=$(python -c "import yaml; print(yaml.safe_load(open('$SRC/tesseract_config.yaml'))['version'])")
+          tesseract build "$SRC" --tag "$VERSION" \
+            --config-override build_config.target_platform=linux/amd64
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check the endpoints inside the image
+        run: |
+          V=${{ steps.build.outputs.version }}
+          docker run --rm feax_linear_elasticity:$V openapi-schema > /dev/null
+          docker run --rm feax_linear_elasticity:$V health
+
+      - name: Push
+        run: |
+          V=${{ steps.build.outputs.version }}
+          OWNER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          docker tag feax_linear_elasticity:$V $OWNER:$V
+          docker tag feax_linear_elasticity:$V $OWNER:latest
+          docker push $OWNER:$V
+          docker push $OWNER:latest

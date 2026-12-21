@@ -1,2 +1,6 @@
+# What a feax solve needs; feax itself is installed in tesseract_config.yaml
+# (custom_build_steps) without its declared dependencies.
 jax>=0.11
-feax>=0.10.0
+numpy
+scipy
+fenics-basix

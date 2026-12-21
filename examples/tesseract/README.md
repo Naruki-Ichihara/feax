@@ -101,10 +101,34 @@ tesseract-core).
 tesseract build examples/tesseract/linear_elasticity
 ```
 
-The configuration builds a CPU image from PyPI. For the cuDSS direct solver on
-a GPU, base the image on the NVCR JAX image and follow feax's `Dockerfile`:
-pin the base image's JAX, install feax with `--no-deps`, and build spineax
-from source.
+The configuration builds a small CPU image: Debian slim, Python 3.12, JAX for
+the CPU and only what a feax solve needs (numpy, scipy, fenics-basix). feax is
+installed without its declared dependencies, which also bring pyvista / VTK,
+matplotlib, pandas, scikit-image, tetgen and h5py for meshing and output that
+the Tesseract never does:
+
+| Python environment | site-packages |
+|---|---|
+| jax (CPU) + numpy + scipy + fenics-basix + tesseract runtime + feax | about 700 MB, 300 MB of it jaxlib |
+| the same with all of feax's declared dependencies | about 1.7 GB (VTK alone 560 MB) |
+| NVCR JAX base image with cuDSS (GPU) | tens of GB |
+
+`tesseract build` builds for the host architecture; pass
+`--config-override build_config.target_platform=linux/amd64` to build for x86
+servers from an Arm machine.
+
+A GitHub Actions workflow (`.github/workflows/tesseract-image.yml`) builds this
+image for amd64 on every version tag and pushes it to GHCR, so it can be used
+without a local build:
+
+```python
+t = Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:1.0.1")
+```
+
+For the cuDSS direct solver on a GPU, base the image on the NVCR JAX image and
+follow feax's `Dockerfile`: pin the base image's JAX, install feax with
+`--no-deps`, and build spineax from source (the `feax` solver of
+[Mosaic](https://github.com/pasteurlabs/mosaic) does exactly this).
 
 ## What a call costs when the mesh changes
 
