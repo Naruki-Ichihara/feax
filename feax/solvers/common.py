@@ -224,29 +224,81 @@ def create_direct_factorizer(options: DirectSolverOptions):
         fn = create_direct_solve_fn(options)
         return lambda A: (lambda b: fn(A, b, None))
 
-    from feax.solvers._cudss_compat import factorize, refactorize, solve_with
-    from spineax.cudss import release
+    from feax.solvers._cudss_compat import solve_with
     co = options.cudss_options
     state = {"token": None, "key": None}
 
     def factor(A):
-        data, indptr, indices = _as_csr_triple(A)
-        nnz = int(indptr[-1])        # padded BCOO -> BCSR may carry trailing entries
-        values = data[:nnz]
-        key = (int(indptr.shape[0]), nnz)
-        token = state["token"]
-        if token is not None and key != state["key"]:
-            release(token)
-            token = None
-        if token is None:
-            token = factorize(values, indptr.astype(np.int32), indices[:nnz].astype(np.int32),
-                              device_id=co.device_id, mtype_id=co.mtype_id, mview_id=co.mview_id)
-        else:
-            token = refactorize(token, values)
-        state["token"], state["key"] = token, key
+        token = _cudss_factor_token(A, state, co)
         return lambda b: solve_with(token, b)
 
     return factor
+
+
+def _cudss_factor_token(A, state, co):
+    """Factorize ``A`` with cuDSS, re-factorizing the entry held in ``state``
+    when the pattern size is unchanged; returns the (pytree) factor token."""
+    from feax.solvers._cudss_compat import factorize, refactorize
+    from spineax.cudss import release
+    data, indptr, indices = _as_csr_triple(A)
+    nnz = int(indptr[-1])        # padded BCOO -> BCSR may carry trailing entries
+    values = data[:nnz]
+    key = (int(indptr.shape[0]), nnz)
+    token = state["token"]
+    if token is not None and key != state["key"]:
+        release(token)
+        token = None
+    if token is None:
+        token = factorize(values, indptr.astype(np.int32), indices[:nnz].astype(np.int32),
+                          device_id=co.device_id, mtype_id=co.mtype_id, mview_id=co.mview_id)
+    else:
+        token = refactorize(token, values)
+    state["token"], state["key"] = token, key
+    return token
+
+
+def _token_solve(token, b):
+    from feax.solvers._cudss_compat import solve_with
+    return solve_with(token, b)
+
+
+def _matrix_solve(fn, A, b):
+    return fn(A, b, None)
+
+
+def create_direct_preconditioner(options: DirectSolverOptions):
+    """``factor(A) -> M``: a direct factorization of ``A`` as a preconditioner
+    that can be called inside ``jax.jit``.
+
+    ``M(b) ≈ A⁻¹ b`` is a pytree (a :class:`jax.tree_util.Partial` over the
+    cuDSS factor token, or over ``A`` for the host backends), so it can be an
+    *argument* of a jitted Krylov solve: GMRES on an exact operator,
+    preconditioned by the factorization of a nearby matrix (an element-wise
+    tangent, the tangent of an earlier iterate), runs as one compiled loop,
+    and a new factorization does not recompile it. ``factor`` itself runs
+    eagerly; as in :func:`create_direct_factorizer`, cuDSS keeps one entry
+    and re-factorizes it while the pattern size is unchanged.
+
+    Examples
+    --------
+    >>> factor = create_direct_preconditioner(resolve_direct_solver(
+    ...     DirectSolverOptions(), MatrixProperty.SYMMETRIC, MatrixView.FULL))
+    >>> @jax.jit
+    ... def solve(K, M, b):
+    ...     return jax.scipy.sparse.linalg.gmres(lambda v: K @ v, b, M=M)[0]
+    >>> x = solve(K, factor(K_element), b)
+    """
+    if options.solver == "auto":
+        raise ValueError(
+            "DirectSolverOptions.solver is 'auto' (unresolved). "
+            "Call resolve_direct_solver() before create_direct_preconditioner().")
+    if options.solver != "cudss":
+        import functools
+        apply = functools.partial(_matrix_solve, create_direct_solve_fn(options))
+        return lambda A: jax.tree_util.Partial(apply, A)     # one apply: one jit cache key
+    state = {"token": None, "key": None}
+    co = options.cudss_options
+    return lambda A: jax.tree_util.Partial(_token_solve, _cudss_factor_token(A, state, co))
 
 
 def create_iterative_solve_fn(options: KrylovSolverOptions, preconditioner=None):

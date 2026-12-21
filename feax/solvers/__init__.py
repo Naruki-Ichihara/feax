@@ -6,6 +6,7 @@ This package-level module re-exports the stable solver-facing symbols from
 
 from .common import (
     check_convergence,
+    create_direct_preconditioner,
     create_direct_solve_fn,
     create_iterative_solve_fn,
     create_linear_solve_fn,
@@ -82,6 +83,7 @@ __all__ = [
     "resolve_iterative_solver",
     "check_convergence",
     "rigid_body_modes",
+    "create_direct_preconditioner",
     "create_direct_solve_fn",
     "create_iterative_solve_fn",
     "create_linear_solve_fn",

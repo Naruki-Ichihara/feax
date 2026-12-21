@@ -11,9 +11,10 @@ Key Classes:
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, List, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple, Union
 
 import jax
+import numpy as onp
 import jax.numpy as np
 from jax.tree_util import register_pytree_node
 
@@ -278,6 +279,11 @@ class DirichletBCSpec:
         For multi-variable problems, specifies which variable this BC applies to.
         If None (default), applies to all variables (backward compatible behavior).
         For single-variable problems, this parameter is ignored.
+    nodes : array, optional
+        The constrained nodes given directly, instead of ``location``: node
+        indices, or a boolean mask over the nodes (of the variable's mesh).
+        For node sets known by index — a mesher's node groups, the faces of
+        a cut cell — where a geometric test would have to be invented.
 
     Examples
     --------
@@ -287,11 +293,14 @@ class DirichletBCSpec:
     ...     component='x',  # or component=0
     ...     value=0.0
     ... )
+    >>> # The nodes of a mesher's node set
+    >>> bc2 = DirichletBCSpec(nodes=bottom_nodes, component='z', value=0.0)
     """
-    location: Callable[[np.ndarray], bool]
-    component: Union[int, str]
-    value: Union[float, Callable[[np.ndarray], float]]
+    location: Optional[Callable[[np.ndarray], bool]] = None
+    component: Union[int, str, None] = None
+    value: Union[float, Callable[[np.ndarray], float]] = 0.0
     variable_index: Union[int, None] = None
+    nodes: Optional[Any] = None
 
     def __post_init__(self) -> None:
         """Validate and normalize the component specification.
@@ -305,6 +314,17 @@ class DirichletBCSpec:
         ValueError
             If component string is invalid or integer component is negative
         """
+        if (self.location is None) == (self.nodes is None):
+            raise ValueError("DirichletBCSpec needs exactly one of location and nodes")
+        if self.component is None:
+            raise ValueError("DirichletBCSpec needs a component ('x', 'y', 'z', 'all' or an index)")
+        if self.nodes is not None:
+            nodes = onp.asarray(self.nodes)
+            if nodes.dtype == bool:
+                nodes = onp.flatnonzero(nodes)
+            elif nodes.size and not onp.issubdtype(nodes.dtype, onp.integer):
+                raise ValueError("nodes must be integer node indices or a boolean mask")
+            self.nodes = onp.unique(nodes.astype(onp.int64).ravel())
         # Convert string components to integers
         if isinstance(self.component, str):
             component_map = {'x': 0, 'y': 1, 'z': 2, 'all': 'all'}
@@ -444,19 +464,25 @@ class DirichletBCConfig:
                     components = [spec.component]
 
                 for component in components:
-                    # Handle location functions with 1 or 2 arguments
-                    num_args = spec.location.__code__.co_argcount
-                    if num_args == 1:
-                        location_fn = lambda point, ind_unused: spec.location(point)
-                    elif num_args == 2:
-                        location_fn = spec.location
+                    if spec.nodes is not None:
+                        if spec.nodes.size and (spec.nodes[0] < 0 or spec.nodes[-1] >= fe.num_total_nodes):
+                            raise ValueError(f"DirichletBCSpec.nodes out of range for a mesh of "
+                                             f"{fe.num_total_nodes} nodes")
+                        node_inds = np.asarray(spec.nodes, dtype=np.int32)
                     else:
-                        raise ValueError(f"Wrong number of arguments for location_fn: must be 1 or 2, got {num_args}")
+                        # Handle location functions with 1 or 2 arguments
+                        num_args = spec.location.__code__.co_argcount
+                        if num_args == 1:
+                            location_fn = lambda point, ind_unused: spec.location(point)
+                        elif num_args == 2:
+                            location_fn = spec.location
+                        else:
+                            raise ValueError(f"Wrong number of arguments for location_fn: must be 1 or 2, got {num_args}")
 
-                    # Find nodes that satisfy the boundary condition
-                    node_inds = np.argwhere(
-                        jax.vmap(location_fn)(fe.mesh.points, np.arange(fe.num_total_nodes))
-                    ).reshape(-1)
+                        # Find nodes that satisfy the boundary condition
+                        node_inds = np.argwhere(
+                            jax.vmap(location_fn)(fe.mesh.points, np.arange(fe.num_total_nodes))
+                        ).reshape(-1)
 
                     if len(node_inds) > 0:
                         # Create vector component indices
