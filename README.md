@@ -7,7 +7,7 @@
 
 
 
-### *A simulation node in your JAX workflow*
+### *Finite elements for simulation intelligence*
 
 [**Documentation**](https://naruki-ichihara.github.io/feax/)
 | [**Install guide**](https://naruki-ichihara.github.io/feax/getting-started/installation)
@@ -15,20 +15,58 @@
 | [**Benchmark**](https://naruki-ichihara.github.io/feax/benchmarks/)
 
 [![License](https://img.shields.io/badge/license-GPL%20v3-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![JAX](https://img.shields.io/badge/JAX-0.11%2B-green.svg)](https://github.com/google/jax) 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477766.svg)](https://doi.org/10.5281/zenodo.25477766)
 
-**FEAX** (Finite Element Analysis with JAX) is a **pure, statically-composed functional finite element engine**. The whole analysis — assembly, boundary conditions, linear/nonlinear solve, post-processing — is expressed as pure functions composed at trace time into a single static XLA program: no hidden state, no Python in the hot loop. That program is fully differentiable and composes with `jax.jit`, `jax.grad`, and `jax.vmap`, so a PDE solve becomes just another differentiable node in your JAX workflow.
+**FEAX** (Finite Element Analysis with JAX) is a finite element engine for
+[simulation intelligence](https://arxiv.org/abs/2112.03235): simulation that is called
+from programs, differentiated, and run in batches, rather than driven one case at a time
+from a script. In FEAX a finite element solve is a JAX function. Assembly, boundary
+conditions and the linear or Newton solve compose into one compiled XLA program; the
+gradient of the converged solution with respect to loads, materials, densities or
+geometry parameters comes from the adjoint (implicit differentiation) of that solve; and
+`jax.vmap` runs batches of loads or designs together. Optimizers, neural networks and
+inference schemes written in JAX call it like any other function, which is what design
+optimization, inverse problems, surrogate training and computational homogenization in
+FEAX are built on.
 
 ## Why FEAX?
 
-- **Pure & statically composed**: the entire FE pipeline is built from pure functions traced into one static XLA graph — deterministic, side-effect-free, and free of per-iteration Python dispatch.
-- **JAX transformations**: every stage works with `jax.jit`, `jax.grad`, and `jax.vmap`, and arbitrary compositions such as `jit(grad(vmap(...)))`, giving exact gradients through the whole pipeline with no approximation.
-- **Solvers**: GPU sparse direct via [cuDSS](https://docs.nvidia.com/cuda/cudss/) (automatic General / Symmetric / SPD detection), matrix-free Krylov (CG / BiCGSTAB / GMRES), and algebraic multigrid (AMG) — smoothed aggregation through [AMJax](https://github.com/vboussange/AMJax) + [PyAMG](https://github.com/pyamg/pyamg) (`pip install feax[amg]`). Optional CPU host-side direct (CHOLMOD / UMFPACK) too.
-- **End-to-end differentiability**: gradients flow through assembly, boundary conditions, linear/nonlinear solvers, and post-processing — enabling topology optimization, inverse problems, and design optimization.
-- **Built-in toolkits**: a `gene` topology-optimization toolkit (MMA, density filters, Heaviside continuation, adaptive remeshing) and a `flat` computational-homogenization toolkit for periodic unit cells.
+- **A solve is a function.** `create_solver` composes assembly, Dirichlet conditions and
+  the linear solve, or a Newton iteration traced as `jax.lax.while_loop`, into one jitted
+  program. Mesh-sized arrays are traced arguments, not compiled-in constants, so large
+  meshes compile once and stay small in memory.
+- **Gradients by the adjoint.** Every solver returned by `create_solver`, including the
+  reduced (periodic) and linear-buckling solvers, carries a custom VJP: the gradient is
+  obtained from one adjoint solve at the converged state, exact to the tolerance of that
+  solve, whatever the number of Newton iterations. Topology optimization, inverse
+  problems and design optimization are then ordinary `jax.grad` calls.
+- **Solvers.** Sparse direct on the GPU through [cuDSS](https://docs.nvidia.com/cuda/cudss/)
+  (General / Symmetric / SPD detected automatically), matrix-free Krylov (CG / BiCGSTAB /
+  GMRES), smoothed-aggregation algebraic multigrid as a preconditioner
+  ([AMJax](https://github.com/vboussange/AMJax) + [PyAMG](https://github.com/pyamg/pyamg),
+  `pip install feax[amg]`), host-side CHOLMOD / UMFPACK on the CPU, and on top of them
+  Newton with line search, reduced solves with periodic constraints and free macroscopic
+  strains, arc-length continuation through limit points, linear buckling and
+  time-stepping pipelines.
+- **Scale.** `fe.vmap` batches a solver over loads (one factorization, many right-hand
+  sides) or over designs (a block-diagonal solve preconditioned by one shared
+  factorization); narrow-band solves on implicit structured grids keep giga-cell
+  domains at O(band) memory; multi-node runs go through `feax.distributed`.
+- **Toolkits.** `gene` for topology optimization (an NLopt MMA driver with constraints
+  and Heaviside continuation, density and Helmholtz filters, geometric length-scale
+  constraints, adaptive remeshing), `flat` for periodic unit cells and computational
+  homogenization, `mechanics` for cohesive zones, third-medium contact, Mindlin plates
+  and laminates, layered solids and fibre orientation, and `experimental` for XFEM with
+  cohesive zones, smoothed-strain tetrahedra, continuum damage mechanics and
+  arc-length continuation from user-defined residuals.
 
+Not everything is differentiable, and FEAX does not pretend otherwise: path-following
+(arc-length continuation), the host-side AMG hierarchy rebuilds, adaptive remeshing and
+the history-dependent laws of `feax.experimental.cdm` run as Python loops around
+compiled kernels and are meant for forward simulation. Where a gradient is available, it
+is the adjoint one described above.
 
 ## Quick Example
 
@@ -83,10 +121,9 @@ problem = LinearElasticity(mesh, vec=3, dim=3, location_fns=[right])
 **4. Dirichlet boundary conditions.** Clamp the left face (all components zero).
 
 ```python
-bc_config = fe.DCboundary.DirichletBCConfig([
-    fe.DCboundary.DirichletBCSpec(location=left, component="all", value=0.)
+bc = fe.DirichletBC.from_specs(problem, [
+    fe.DirichletBCSpec(location=left, component="all", value=0.)
 ])
-bc = bc_config.create_bc(problem)
 ```
 
 **5. Traced parameters.** The runtime inputs you differentiate/`vmap` over —
@@ -109,8 +146,8 @@ ts = fe.TracedStructure.from_problem(problem)
 **7. Build the solver.** `create_solver` composes assembly + boundary conditions
 + linear solve into one differentiable function. With `DirectSolverOptions()` it
 auto-selects cuDSS on GPU (sparse direct on CPU); swap in
-`fe.KrylovSolverOptions()` or `fe.AMGSolverOptions()` to change the linear solver
-with no other changes.
+`fe.KrylovSolverOptions()`, optionally with `preconditioner=fe.amg(...)`, to change
+the linear solver with no other changes.
 
 ```python
 solver = fe.create_solver(problem, bc,
@@ -121,8 +158,8 @@ initial = fe.zero_like_initial_guess(problem, bc)
 
 **8. Solve, then differentiate.** The solver is an ordinary JAX function. Call it
 to get the solution; or build a scalar objective that runs the solve and hand
-*that function* to `jax.grad` — the gradient flows through the *entire* pipeline
-(assembly → BCs → linear solve).
+*that function* to `jax.grad`: the gradient comes from one adjoint solve behind the
+forward solve (assembly, BCs and linear solve included).
 
 ```python
 # Solve
