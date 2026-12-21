@@ -203,7 +203,10 @@ def test_product_assembly_matches_probing(monkeypatch):
 
     probed = asd.reduced_assembler(P, problem)(matvec, u, tp, bc)
     monkeypatch.setattr(asd, "PROBE_MAX_ROW_NNZ", 0)          # force the triple product
-    product = asd.reduced_assembler(P, problem)(matvec, u, tp, bc)
+    assemble = asd.reduced_assembler(P, problem)
+    product = assemble(matvec, u, tp, bc)
+    traced = jax.jit(lambda u: assemble(matvec, u, tp, bc))(u)     # the product traces
+    assert onp.allclose(onp.asarray(traced.data), onp.asarray(product.data))
     assert onp.array_equal(onp.asarray(probed.indices), onp.asarray(product.indices))
     scale = onp.abs(onp.asarray(probed.data)).max()
     assert onp.allclose(onp.asarray(probed.data), onp.asarray(product.data), atol=1e-10 * scale)
@@ -212,6 +215,30 @@ def test_product_assembly_matches_probing(monkeypatch):
                               newton_options=NEWTON)
     ref = neo_hookean_reference(strain)
     assert onp.allclose(onp.asarray(solver(tp, u).dofs).reshape(-1, 3), ref, atol=1e-8)
+
+
+def test_galerkin_slot_map_matches_scipy():
+    """The fixed gather/segment-sum map gives PᵀJP exactly, with narrow slots and
+    wide ones (dense columns of P, summed by the scan), and runs under jit."""
+    import scipy.sparse as sp
+    from jax.experimental.sparse import BCOO
+    import feax.asd as asd
+
+    rng = onp.random.default_rng(0)
+    n, m = 80, 50
+    J = sp.random(n, n, density=0.08, random_state=1, format="csr") + sp.eye(n)
+    J.sort_indices()
+    Pd = sp.random(n, m, density=0.03, random_state=2).tolil()
+    Pd[:, [3, 41]] = rng.standard_normal((n, 2))          # two dense (macro-strain-like) columns
+    Pd = Pd.tocoo()
+    P = BCOO((jnp.asarray(Pd.data), jnp.asarray(onp.stack([Pd.row, Pd.col], 1))), shape=(n, m))
+    maps = asd.galerkin_slot_map(P, J.indptr, J.indices)
+    assert maps["w_dst"].size > 0 and maps["n_slot"].size > 0
+    K = jax.jit(lambda d: asd.galerkin_apply(d, maps))(jnp.asarray(J.data))
+    ref = (Pd.T.tocsr() @ J @ Pd.tocsr()).toarray()
+    got = sp.csr_matrix((onp.asarray(K.data), onp.asarray(K.indices), onp.asarray(K.indptr)),
+                        shape=K.shape).toarray()
+    assert onp.allclose(got, ref, atol=1e-12 * abs(ref).max())
 
 
 @pytest.mark.parametrize("withrho", [False, True])

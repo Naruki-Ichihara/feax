@@ -43,10 +43,14 @@ __all__ = [
     "sparse_jacobian_fn",
     "sparse_hessian_fn",
     "operator_assembler",
+    "galerkin_slot_map",
+    "galerkin_apply",
+    "galerkin_device_arrays",
     "galerkin_assembler",
     "reduced_assembler",
     "merge_csr_patterns",
     "verify_jacobian_pattern",
+    "verify_tangent",
 ]
 
 
@@ -285,13 +289,140 @@ def operator_assembler(pattern, *, mode="fwd") -> Callable:
     return assemble
 
 
+# Reduced slots fed by at most this many (J slot, P pair) contributions are
+# summed by unrolled gathers; the few wider ones (macroscopic-strain rows and
+# columns) by a segmented scan over their own entries.
+GALERKIN_GATHER_FANIN = 16
+
+
+def galerkin_slot_map(P, indptr, indices, pattern=None) -> dict:
+    """Fixed map from the data of a CSR matrix ``J`` (pattern ``indptr`` /
+    ``indices``) to the data of ``PᵀJP``, built once on the host.
+
+    Every reduced entry is a fixed linear combination of the entries of ``J``::
+
+        (PᵀJP)[a, b] = Σ_{(i, j) ∈ J} P[i, a] · J[i, j] · P[j, b]
+
+    so the product at any ``J`` is a gather of ``J.data``, a scale, and a
+    segmented sum: :func:`galerkin_apply`, pure JAX (``jax.jit``-able, runs on
+    the device). The number of terms is ``Σ_(i,j) nnz(P[i]) · nnz(P[j])``,
+    about ``nnz(J)`` times a small factor for a periodic ``P`` with
+    macroscopic strains (a paired node's row of ``P`` holds its master and the
+    strains acting on the offset). ``pattern`` (default: the exact pattern of
+    the product) may be any superset.
+
+    Returns a dict of host arrays and sizes, consumed by :func:`galerkin_apply`.
+    """
+    idx = onp.asarray(P.indices)
+    P_sp = sp.coo_matrix((onp.asarray(P.data, onp.float64), (idx[:, 0], idx[:, 1])),
+                         shape=tuple(int(n) for n in P.shape)).tocsr()
+    P_sp.sum_duplicates()
+    P_sp.sort_indices()
+    n_full, n_red = P_sp.shape
+    indptr = onp.asarray(indptr, onp.int64)
+    cols = onp.asarray(indices, onp.int64)
+    rows = onp.repeat(onp.arange(n_full, dtype=onp.int64), onp.diff(indptr))
+
+    # Expand every J slot s = (i, j) into its nnz(P[i]) x nnz(P[j]) terms.
+    p_ptr = P_sp.indptr.astype(onp.int64)
+    p_len = onp.diff(p_ptr)
+    li, lj = p_len[rows], p_len[cols]
+    count = li * lj
+    total = int(count.sum())
+    src = onp.repeat(onp.arange(rows.size, dtype=onp.int64), count)
+    k = onp.arange(total, dtype=onp.int64) - onp.repeat(onp.cumsum(count) - count, count)
+    lj_t = lj[src]
+    ea = p_ptr[rows[src]] + k // lj_t
+    eb = p_ptr[cols[src]] + k % lj_t
+    del k, lj_t
+    coef = P_sp.data[ea] * P_sp.data[eb]
+    keys = P_sp.indices[ea].astype(onp.int64) * n_red + P_sp.indices[eb]
+    del ea, eb
+
+    # One sort of the terms by their reduced (row, col) key gives the reduced
+    # pattern, every term's slot, and the slot-sorted order the sums need.
+    order = onp.argsort(keys, kind="stable")
+    keys = keys[order]
+    src, coef = src[order], coef[order]
+    del order
+    first = onp.concatenate([[True], keys[1:] != keys[:-1]]) if total else onp.zeros(0, bool)
+    starts = onp.flatnonzero(first)
+    lens = onp.diff(onp.append(starts, total))
+    uniq = keys[starts]
+    del keys, first
+    if pattern is None:
+        counts = onp.bincount((uniq // n_red).astype(onp.int64), minlength=n_red)
+        red_indptr = onp.concatenate([[0], onp.cumsum(counts)])
+        red_indices = uniq % n_red
+        slot = onp.arange(len(uniq), dtype=onp.int64)
+    else:
+        pat = _to_scipy_pattern(pattern)
+        assert pat.shape == (n_red, n_red), "pattern must be (n_reduced, n_reduced)"
+        red_indptr, red_indices = pat.indptr, pat.indices
+        slot = _csr_slots(pat, uniq // n_red, uniq % n_red).astype(onp.int64)
+    nnz = int(red_indptr[-1])
+
+    narrow = lens <= GALERKIN_GATHER_FANIN
+    wide_entries = onp.repeat(~narrow, lens)
+    wide_dst = onp.repeat(slot[~narrow], lens[~narrow])
+    return dict(
+        src=src.astype(onp.int32), coef=coef,
+        # narrow reduced slots: unrolled gathers over their contiguous entries
+        n_slot=slot[narrow].astype(onp.int32), n_start=starts[narrow].astype(onp.int32),
+        n_len=lens[narrow].astype(onp.int32),
+        fanin=int(lens[narrow].max()) if narrow.any() else 0,
+        # wide reduced slots: a segmented scan over their (contiguous, sorted) entries
+        w_entries=onp.flatnonzero(wide_entries).astype(onp.int32),
+        w_dst=wide_dst.astype(onp.int32),
+        indptr=onp.asarray(red_indptr, onp.int32), indices=onp.asarray(red_indices, onp.int32),
+        nnz=nnz, shape=(int(n_red), int(n_red)), terms=total,
+    )
+
+
+_GALERKIN_ARRAYS = ("src", "coef", "n_slot", "n_start", "n_len", "w_entries", "w_dst",
+                    "indptr", "indices")
+
+
+def galerkin_device_arrays(maps) -> dict:
+    """The arrays of a :func:`galerkin_slot_map` on the device, to pass to
+    :func:`galerkin_apply` as a (jit) *argument*: closed over by a jitted
+    function they would be compiled in as constants, nnz-sized."""
+    return {k: np.asarray(maps[k]) for k in _GALERKIN_ARRAYS}
+
+
+def galerkin_apply(data, maps, arrays=None) -> CSRMatrix:
+    """``PᵀJP`` from ``J.data`` and a :func:`galerkin_slot_map` (pure JAX).
+
+    ``arrays`` (default: taken from ``maps``) are the map's arrays, e.g.
+    :func:`galerkin_device_arrays` passed into a jitted caller as an argument.
+    """
+    from .assembler import sorted_segment_sum
+    A = galerkin_device_arrays(maps) if arrays is None else arrays
+    nnz = maps["nnz"]
+    terms = np.asarray(data)[A["src"]] * A["coef"].astype(data.dtype)
+    m = terms.shape[0]
+    padded = np.concatenate([terms, np.zeros(1, terms.dtype)])
+    start, length = A["n_start"], A["n_len"]
+    total = np.zeros(start.shape[0], terms.dtype)
+    for j in range(maps["fanin"]):
+        total = total + padded[np.where(j < length, start + j, m)]
+    out = np.zeros(nnz, terms.dtype).at[A["n_slot"]].set(
+        total, unique_indices=True, indices_are_sorted=True)
+    if A["w_dst"].shape[0]:
+        out = out + sorted_segment_sum(terms[A["w_entries"]], A["w_dst"], num_segments=nnz)
+    return CSRMatrix(out, A["indptr"], A["indices"], maps["shape"])
+
+
 def galerkin_assembler(P, problem, pattern=None, *, symmetric: bool = True) -> Callable:
     """Assembler of the reduced operator ``PᵀJP`` from the assembled ``J``.
 
     Returns ``assemble(sol, traced_params, bc, ts=None) -> CSRMatrix`` on
     ``pattern`` (default: :func:`reduced_operator_pattern` of ``P`` and the mesh
     connectivity): feax assembles the BC-applied tangent ``J`` in CSR form and
-    the triple product is taken on the host (SciPy).
+    the product is a fixed gather/segment-sum of its data
+    (:func:`galerkin_slot_map`) on the device. Call it eagerly: the assembly
+    and the product are compiled with their nnz-sized maps as arguments (under
+    an outer ``jax.jit`` it still works, the maps then compiled in as constants).
 
     The alternative, :func:`operator_assembler`, probes the matrix-free action
     with one matvec per color, and a coloring needs at least as many colors as
@@ -299,36 +430,26 @@ def galerkin_assembler(P, problem, pattern=None, *, symmetric: bool = True) -> C
     periodic ``P`` (some tens to a hundred), but a ``P`` with a dense column —
     a macroscopic strain shared by every paired node — couples that dof to
     thousands of others, and probing becomes thousands of matvecs. The product
-    costs one assembly whatever the pattern. It runs on the host: not under
-    ``jax.jit``.
+    costs one assembly whatever the pattern.
     """
     from .assembler import create_J_bc_csr_parametric
 
-    idx = onp.asarray(P.indices)
-    P_sp = sp.coo_matrix((onp.asarray(P.data, onp.float64), (idx[:, 0], idx[:, 1])),
-                         shape=tuple(int(n) for n in P.shape)).tocsr()
     pat = _to_scipy_pattern(reduced_operator_pattern(P, connectivity_pattern(problem))
                             if pattern is None else pattern)
-    indptr = np.asarray(pat.indptr.astype(onp.int32))
-    indices = np.asarray(pat.indices.astype(onp.int32))
-    shape = tuple(int(n) for n in pat.shape)
-    n_full = P_sp.shape[0]
+    maps = galerkin_slot_map(P, onp.asarray(problem.csr_indptr),
+                             onp.asarray(problem.csr_indices), pat)
     J_fn = create_J_bc_csr_parametric(problem, symmetric=symmetric)
+    arrays = galerkin_device_arrays(maps)
+    product = jax.jit(lambda data, arrays: galerkin_apply(data, maps, arrays).data)
+
+    J_data = jax.jit(lambda sol, traced_params, bc, ts: J_fn(sol, traced_params, bc, ts).data)
 
     def assemble(sol, traced_params, bc, ts=None) -> CSRMatrix:
-        J = J_fn(sol, traced_params, bc, ts)
-        try:
-            J_sp = sp.csr_matrix((onp.asarray(J.data), onp.asarray(J.indices),
-                                  onp.asarray(J.indptr)), shape=(n_full, n_full))
-        except jax.errors.TracerArrayConversionError as e:
-            raise RuntimeError(
-                "the reduced operator PᵀJP of this projection is assembled on the host "
-                "(its pattern is too wide to probe) and cannot be traced: call the solver "
-                "outside jax.jit / jax.vmap.") from e
-        K = (P_sp.T @ J_sp @ P_sp).tocoo()
-        data = onp.zeros(pat.nnz, K.data.dtype)
-        data[_csr_slots(pat, K.row, K.col)] = K.data
-        return CSRMatrix(np.asarray(data), indptr, indices, shape)
+        if any(isinstance(x, jax.core.Tracer) for x in jax.tree_util.tree_leaves(
+                (sol, traced_params, bc, ts))):
+            return galerkin_apply(J_fn(sol, traced_params, bc, ts).data, maps, arrays)
+        return CSRMatrix(product(J_data(sol, traced_params, bc, ts), arrays),
+                         arrays["indptr"], arrays["indices"], maps["shape"])
 
     return assemble
 
@@ -341,9 +462,11 @@ PROBE_MAX_ROW_NNZ = 512
 def reduced_assembler(P, problem, *, symmetric: bool = True) -> Callable:
     """``assemble(matvec, sol, traced_params, bc, ts) -> CSRMatrix`` of the reduced
     operator ``PᵀJP`` at ``sol``, by whichever of colored probing of ``matvec``
-    (:func:`operator_assembler`) and the host triple product
-    (:func:`galerkin_assembler`) suits the pattern: see the latter. Its
-    ``traceable`` attribute says whether it may run under ``jax.jit``."""
+    (:func:`operator_assembler`) and the product of the assembled ``J``
+    (:func:`galerkin_assembler`) suits the pattern: see the latter. Both are
+    pure JAX; ``traceable`` says whether callers should trace it into their own
+    jit (probing) or call it eagerly (the product: its maps are arguments of its
+    own compiled kernels, not constants of the caller's)."""
     pattern = reduced_operator_pattern(P, connectivity_pattern(problem))
     widest = int(onp.diff(pattern.indptr).max()) if pattern.shape[0] else 0
     if widest <= PROBE_MAX_ROW_NNZ:
@@ -353,7 +476,7 @@ def reduced_assembler(P, problem, *, symmetric: bool = True) -> Callable:
     else:
         product = galerkin_assembler(P, problem, pattern, symmetric=symmetric)
         assemble = lambda matvec, sol, traced_params, bc, ts=None: product(sol, traced_params, bc, ts)
-        assemble.traceable = False      # host triple product
+        assemble.traceable = False      # eager: device kernels with their maps as arguments
     return assemble
 
 
@@ -391,3 +514,53 @@ def verify_jacobian_pattern(problem, traced_params, ts=None) -> dict:
         num_missing=int(missing.nnz),
         coverage=float(detected.nnz / max(conn.nnz, 1)),
     )
+
+
+def verify_tangent(K, residual: Callable, u, *, projection=None, bc=None,
+                   num_vectors: int = 3, seed: int = 0, rtol: float = 1e-8) -> dict:
+    """Check an assembled tangent against the directional derivative of the residual.
+
+    ``K`` (a :class:`~feax.csr.CSRMatrix`, or anything with ``K @ v``) is the
+    tangent at ``u`` of ``residual(u)`` (full dof vector, no BCs applied). With
+    ``bc`` its Dirichlet rows and columns are identity (symmetric
+    elimination); with ``projection`` ``P`` it is the reduced ``PᵀK_bcP``. The
+    reference action is the JVP of ``residual`` under the same convention::
+
+        v ↦ Pᵀ (f ⊙ J(f ⊙ Pv) + (1 - f) ⊙ Pv),   f = 0 on the Dirichlet rows
+
+    so a hand-assembled tangent — of a problem feax does not assemble itself
+    — is tested without forming the dense matrix. For random vectors ``v``,
+    ``w`` it reports the relative action error ``|Kv - J v| / |J v|`` and the
+    symmetry defect ``|wᵀKv - vᵀKw| / (|K v| |w|)`` (the latter meaningful for
+    an energy's tangent). Companion of :func:`verify_jacobian_pattern`.
+
+    Returns ``dict(ok, action_error, symmetry_error)``; ``ok`` when the action
+    error is below ``rtol``.
+    """
+    n_full = int(onp.asarray(u).shape[0])
+    free = np.ones(n_full)
+    if bc is not None and onp.asarray(bc.bc_rows).size:
+        free = free.at[np.asarray(bc.bc_rows)].set(0.0)
+    if projection is None:
+        lift, restrict, n = (lambda v: v), (lambda v: v), n_full
+    else:
+        P = projection
+        lift, restrict, n = (lambda v: P @ v), (lambda v: P.T @ v), int(P.shape[1])
+
+    @jax.jit
+    def reference(v):
+        w = lift(v)
+        jw = jax.jvp(residual, (u,), (free * w,))[1]
+        return restrict(free * jw + (1.0 - free) * w)
+
+    rng = onp.random.default_rng(seed)
+    vs = [np.asarray(rng.standard_normal(n)) for _ in range(max(num_vectors, 2))]
+    act, sym = 0.0, 0.0
+    for i, v in enumerate(vs[:num_vectors]):
+        kv, ref = K @ v, reference(v)
+        act = max(act, float(np.linalg.norm(kv - ref) / (np.linalg.norm(ref) + 1e-300)))
+        w = vs[(i + 1) % len(vs)]
+        kw = K @ w
+        sym = max(sym, float(abs(w @ kv - v @ kw)
+                             / (np.linalg.norm(kv) * np.linalg.norm(w) + 1e-300)))
+    return dict(ok=act <= rtol, action_error=act, symmetry_error=sym)
