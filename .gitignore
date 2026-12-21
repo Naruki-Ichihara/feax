@@ -273,3 +273,11 @@ thermax/
 #  The scripts are tracked; their inputs (meshes, material files) and results are not.
 examples/inspection/mesh/
 examples/inspection/materials/
+
+# openphysics
+#  Electron/Vite app developed alongside feax (its server imports feax).
+#  Separate project, never tracked here (same treatment as thermax/ above).
+/openphysics/
+
+# Reference papers dropped at the repository root
+/*.pdf
