@@ -31,9 +31,18 @@ at every iteration and factorized by a sparse direct solver (LDLT: cuDSS on a GP
 also handles the indefinite tangent past the peak. The step
 grows while the corrector converges quickly and is halved when it does not.
 
+``--load shear`` shears the same cell along the fibres instead (longitudinal shear
+``gamma_xz``, for the shear modulus ``G12`` and the shear law of the cell): the bottom is
+held, the top is moved along x and held in y, free in z, and the periodic sides keep their
+free macroscopic strains. The CSV then holds ``gamma`` (top displacement / height),
+``tau`` (the x reaction on the top / its area) and ``gamma_core``, the slope of ``u_x``
+over z in the middle half of the height, away from the boundary layers at the held ends.
+
 The run stops at the first of: the applied strain reaching ``--max-strain`` (default
-0.02), the load falling to ``--drop`` of its peak (default 0.5), and ``--max-steps`` steps
-(default 400). Ctrl-C ends it early and still writes the results. The strain is not
+0.02), the load falling below ``--drop`` times its peak (default 0.85), and
+``--max-steps`` steps (default 400). ``--drop 1.0`` stops at the first step past the
+peak: past it the tangent is nearly singular (a snap-back follows), where every solve is
+expensive. Ctrl-C ends it early and still writes the results. The strain is not
 monotonic along the path: with the peak below ``--max-strain``, the run goes over the
 peak and through the snap-back, and stops when the strain comes back up to the limit on
 the branch behind it. A kink band that spreads at a steady stress never reaches a low
@@ -72,12 +81,12 @@ this script) holds, as ``{value: ...}`` entries in MPa,
 
     matrix:    {E_m: {value: ...}, nu_m: {value: ...}}
     shear_law: {G12: {value: ...}, tau_y: {value: ...}, K: {value: ...}, n: {value: ...}}
-    fiber:     {E_f: {value: ...}}
+    fiber:     {E_f: {value: ...}}    # optional: E_f2, G_f12, nu_f12, nu_f23
 
 ``shear_law`` is the ply's Ramberg-Osgood shear law, taken as the resin's scaled
 iso-stress (``G12 = s G_m``, ``K -> K/s``), so the resin's law is ``G_m``, ``tau_y``,
-``K s``, ``n``. ``E_f`` is the fibre's axial modulus; its transverse constants are not in
-the file and are set below.
+``K s``, ``n``. ``E_f`` is the fibre's axial modulus; its transverse constants ``E_f2``, ``G_f12``,
+``nu_f12``, ``nu_f23`` are optional in ``fiber`` (defaults set below).
 
 Needs FEAX and pyyaml; a GPU with cuDSS for the direct solver (on the CPU the solve
 falls back to a slower general factorization).
@@ -100,7 +109,7 @@ from feax.flat import pbc
 
 DEFAULT_MATERIAL = Path(__file__).with_name("materials") / "MR50R12M_epoxy.yml"
 
-# Fibre constants not in the material file [MPa]
+# Fibre constants used when the material file does not give them [MPa]
 E2_F, G12_F, NU12_F, NU23_F = 15e3, 27e3, 0.2, 0.5
 
 _VOIGT = ((0, 0), (1, 1), (2, 2), (1, 2), (0, 2), (0, 1))
@@ -140,8 +149,10 @@ def cell_gradients(points, cells, u):
 
 
 def resin_law(path):
-    """``(G, nu, tau_y, K, n, E_f)``: the neat resin's shear law and the fibre's axial
-    modulus, from the material file ``path`` (entries ``{value: ..., unit: ...}``)."""
+    """``(G, nu, tau_y, K, n, E_f, (E_f2, G_f12, nu_f12, nu_f23))``: the neat resin's
+    shear law, the fibre's axial modulus and its transverse constants, from the
+    material file ``path`` (entries ``{value: ..., unit: ...}``). Transverse
+    constants missing from ``fiber`` take the defaults ``E2_F, G12_F, NU12_F, NU23_F``."""
     with open(path) as f:
         mat = yaml.safe_load(f)
 
@@ -151,15 +162,21 @@ def resin_law(path):
     nu_m = value("matrix", "nu_m")
     g_m = value("matrix", "E_m") / (2.0 * (1.0 + nu_m))
     s = value("shear_law", "G12") / g_m
+    fibre = mat["fiber"]
+    transverse = tuple(float(fibre[key]["value"]) if key in fibre else default
+                       for key, default in (("E_f2", E2_F), ("G_f12", G12_F),
+                                            ("nu_f12", NU12_F), ("nu_f23", NU23_F)))
     return (g_m, nu_m, value("shear_law", "tau_y"), value("shear_law", "K") * s,
-            value("shear_law", "n"), value("fiber", "E_f"))
+            value("shear_law", "n"), value("fiber", "E_f"), transverse)
 
 
-def make_energy(path):
-    """The strain energy density ``psi(F - I, material, dx, dy, dz)`` of either phase."""
-    G, nu, ty, K, n, e1_f = resin_law(path)
+def make_energy(path, bulk=1.0):
+    """The strain energy density ``psi(F - I, material, dx, dy, dz)`` of either phase,
+    and the resin's bulk modulus. ``bulk`` scales the resin's volumetric term (0: left
+    out, for ``--volumetric nodal``, where :func:`nodal_volumetric` carries it)."""
+    G, nu, ty, K, n, e1_f, (e2_f, g12_f, nu12_f, nu23_f) = resin_law(path)
     kappa = 2.0 * G * (1.0 + nu) / (3.0 * (1.0 - 2.0 * nu))
-    c_fibre = jnp.asarray(_stiffness_ti(e1_f, E2_F, G12_F, NU12_F, NU23_F))
+    c_fibre = jnp.asarray(_stiffness_ti(e1_f, e2_f, g12_f, nu12_f, nu23_f))
 
     @jax.custom_jvp
     def tau(g):
@@ -192,7 +209,7 @@ def make_energy(path):
         tr = jnp.trace(E)
         e = E - tr / 3.0 * jnp.eye(3)
         g_eq = jnp.sqrt(2.0 * jnp.sum(e * e) + 1e-24)
-        psi_m = 0.5 * kappa * tr * tr + shear_energy(g_eq)
+        psi_m = 0.5 * bulk * kappa * tr * tr + shear_energy(g_eq)
         # fibre: Saint Venant-Kirchhoff, transversely isotropic in its own frame
         q = _frame(dx, dy, dz)
         el = q @ E @ q.T
@@ -207,13 +224,14 @@ def make_energy(path):
         return jnp.sqrt(2.0 * jnp.sum(e * e))
 
     info = (f"resin G {G:.4g} MPa, nu {nu:.3g}, tau_y {ty:.4g} MPa, K {K:.4g}, n {n:.4g}; "
-            f"fibre E1 {e1_f:.4g} MPa")
-    return psi, gamma_eq, info
+            f"fibre E1 {e1_f:.4g}, E2 {e2_f:.4g}, G12 {g12_f:.4g} MPa, "
+            f"nu12 {nu12_f:.3g}, nu23 {nu23_f:.3g}")
+    return psi, gamma_eq, info, kappa
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("mesh", type=Path, help="periodic mesh .npz (TET4)")
+    parser.add_argument("mesh", type=Path, help="periodic mesh .npz (TET4 or TET10)")
     parser.add_argument("--material", type=Path, default=DEFAULT_MATERIAL,
                         help="material file (.yml)")
     parser.add_argument("--sides", choices=("periodic", "free"), default="periodic",
@@ -225,39 +243,82 @@ def main():
                         help="first step, as the strain increment of a linear response")
     parser.add_argument("--max-step", type=float, default=2e-3, help="largest step (same measure)")
     parser.add_argument("--min-step", type=float, default=1e-6)
-    parser.add_argument("--max-strain", type=float, default=0.02,
-                        help="stop when the applied strain reaches this value")
+    parser.add_argument("--load", choices=("compression", "shear"), default="compression",
+                        help="compression along the fibres (z), or longitudinal shear: the top "
+                             "face moved along x (simple shear gamma_xz)")
+    parser.add_argument("--max-strain", type=float, default=None,
+                        help="stop when the applied strain (shear: gamma) reaches this value "
+                             "(default 0.02; 0.05 with --load shear)")
     parser.add_argument("--max-steps", type=int, default=400)
-    parser.add_argument("--drop", type=float, default=0.5,
-                        help="stop when the load falls to this fraction of the peak")
-    parser.add_argument("--tol", type=float, default=1e-6,
+    parser.add_argument("--drop", type=float, default=0.85,
+                        help="stop when the load falls below this fraction of the peak "
+                             "(1.0: at the first step past the peak)")
+    parser.add_argument("--tol", type=float, default=1e-5,
                         help="corrector: |reduced residual| relative to the reduced load")
     parser.add_argument("--max-iter", type=int, default=12, help="corrector iterations")
     parser.add_argument("--solver", choices=("direct", "amg"), default="direct",
                         help="linear solver of the tangent: sparse direct (LDLT), or GMRES "
                              "with smoothed-aggregation AMG rebuilt at every iteration")
-    parser.add_argument("--krylov-tol", type=float, default=1e-8,
+    parser.add_argument("--krylov-tol", type=float, default=1e-6,
                         help="relative tolerance of the GMRES solves (--solver amg)")
+    parser.add_argument("--krylov-right", action="store_true",
+                        help="--solver amg: precondition GMRES from the right, so that "
+                             "--krylov-tol bounds the true residual")
+    parser.add_argument("--elimination", choices=("exact", "cycle"), default="exact",
+                        help="--solver amg, periodic sides: eliminate the macroscopic strains "
+                             "exactly by inner GMRES solves, or approximately by one AMG cycle "
+                             "inside the preconditioner of one right-preconditioned GMRES "
+                             "(no inner solves; robust near the peak)")
+    parser.add_argument("--krylov-maxiter", type=int, default=2000,
+                        help="GMRES restart cycles (of 50 iterations) per solve (--solver amg)")
+    parser.add_argument("--volumetric", choices=("element", "nodal"), default="element",
+                        help="resin volumetric strain: per element, or averaged at the nodes "
+                             "against volumetric locking (TET4)")
+    parser.add_argument("--smoothing", choices=("none", "edge", "edge-phase"), default="none",
+                        help="edge-based smoothed strain (ES-FEM) against the bending stiffness "
+                             "of linear tetrahedra; edge-phase keeps fibre and resin apart. "
+                             "With --volumetric nodal the resin's volumetric part stays nodal "
+                             "(selective ES/NS-FEM). TET4")
+    parser.add_argument("--pre-bulk", type=float, default=1.0,
+                        help="--solver amg with --volumetric nodal / --smoothing: scale of the "
+                             "resin bulk modulus in the element-wise tangent the AMG hierarchy "
+                             "is built from")
     args = parser.parse_args()
+    shear = args.load == "shear"
+    if args.max_strain is None:
+        args.max_strain = 0.05 if shear else 0.02
+    nodal = args.volumetric == "nodal"
+    smoothing = args.smoothing != "none"
+    custom = nodal or smoothing             # energy not of the element-wise kind
 
     if not args.material.is_file():
         raise SystemExit(f"material file not found: {args.material} (see --material)")
     with np.load(args.mesh) as data:
         periodic = args.sides == "periodic"
-        if str(data["ele_type"]) != "TET4" or (periodic and "periodic" not in data.files):
-            raise SystemExit("this example needs a TET4 mesh, periodic unless --sides free")
+        ele_type = str(data["ele_type"])
+        if ele_type not in ("TET4", "TET10") or (periodic and "periodic" not in data.files):
+            raise SystemExit("this example needs a TET4 or TET10 mesh, periodic unless --sides free")
         points = np.asarray(data["points"], np.float64)
         cells, material, direction = data["cells"], data["material"], data["direction"]
         master, slave, axis = data["periodic"].T if periodic else np.zeros((3, 0), int)
-    psi, gamma_eq, info = make_energy(args.material)
-    print(info)
+        # optional end-surface node sets (a slab cut out of a longer mesh has jagged ends)
+        ends = (np.asarray(data["bottom"]), np.asarray(data["top"])) if "bottom" in data.files else None
+    if ele_type != "TET4" and custom:
+        raise SystemExit("--volumetric nodal and --smoothing need a TET4 mesh")
+    psi, gamma_eq, info, kappa = make_energy(args.material, bulk=0.0 if nodal else 1.0)
+    print(info + ("; resin volumetric strain averaged at the nodes" if nodal else "")
+          + (f"; {args.smoothing} smoothed strain" if smoothing else ""))
     z = points[:, 2]
     z0, z1 = float(z.min()), float(z.max())
-    height = z1 - z0
-    tol = 1e-6 * height
+    tol = 1e-6 * (z1 - z0)
+    if ends is None:
+        on_bottom, on_top = np.isclose(z, z0, atol=tol), np.isclose(z, z1, atol=tol)
+    else:
+        on_bottom, on_top = np.zeros(len(points), bool), np.zeros(len(points), bool)
+        on_bottom[ends[0]], on_top[ends[1]] = True, True
+    height = float(z[on_top].mean() - z[on_bottom].mean())
 
     n_full = 3 * len(points)
-    on_bottom = np.isclose(z, z0, atol=tol)
     centre = points[:, :2].mean(0)
     if periodic:
         P = pbc.prolongation_matrix_from_node_pairs(
@@ -274,68 +335,144 @@ def main():
         # No pairs: P is the identity and the sides carry no traction.
         P = pbc.prolongation_matrix_from_node_pairs(points, master, slave)
         area = np.prod(points[:, :2].max(0) - points[:, :2].min(0))
+        paired = np.zeros(len(points), bool)
         candidates = np.flatnonzero(on_bottom)
-    pin = points[candidates[np.argmin(np.linalg.norm(points[candidates, :2] - centre, axis=1))]]
-    # Without periodicity the rotation about z is free as well: hold the y of a second
-    # bottom node, the one farthest from the pin along x.
     bottom = np.flatnonzero(on_bottom)
-    pin_y = points[bottom[np.argmax(np.abs(points[bottom, 0] - pin[0]))]]
+    # Without periodicity the rotation about z is free as well: the y of a second
+    # bottom node, the one farthest from the pin along x, is held too (below).
     print(f"{len(points)} nodes, {len(cells)} elements; {n_full} -> {P.shape[1]} unknowns "
           f"({args.sides} sides)")
 
-    class Solid(fe.Problem):
-        def get_energy_density(self):
-            return psi
+    mesh = fe.Mesh(points, cells, ele_type)
+    pin_node = int(candidates[np.argmin(np.linalg.norm(points[candidates, :2] - centre, axis=1))])
+    pin_y_node = int(bottom[np.argmax(np.abs(points[bottom, 0] - points[pin_node, 0]))])
+    if custom:
+        # The energy couples the elements around an edge (smoothed strain) or a node
+        # (nodal volumetric strain): feax.experimental.smoothed_strain builds it from the
+        # same density and assembles its exact tangent.
+        from feax.experimental.smoothed_strain import (
+            SmoothedStrainProblem, SmoothingOptions, smoothed_strain_problem)
 
-    mesh = fe.Mesh(points, cells, "TET4")
-    problem = Solid(mesh, vec=3, dim=3, ele_type="TET4", location_fns=[])
-    bc = fe.DirichletBCConfig([
-        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], z0, atol=tol),
-                           component="z", value=0.0),
-        fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[2], z1, atol=tol),
-                           component="z", value=-1.0),  # times the load factor
-        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, pin, atol=tol)),
-                           component="x", value=0.0),
-        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, pin, atol=tol)),
-                           component="y", value=0.0),
-    ] + ([] if periodic else [
-        fe.DirichletBCSpec(location=lambda p: jnp.all(jnp.isclose(p, pin_y, atol=tol)),
-                           component="y", value=0.0),
-    ])).create_bc(problem)
-    top_rows = np.flatnonzero((np.arange(n_full) % 3 == 2) & np.isclose(z.repeat(3), z1, atol=tol))
+        def smoothed(density, mode, nodal_phases=()):
+            class Solid(SmoothedStrainProblem):
+                def get_energy_density(self):
+                    return density
+            return smoothed_strain_problem(Solid, mesh, SmoothingOptions(
+                mode=mode, phase=np.asarray(material), nodal_phases=nodal_phases,
+                nodal_bulk=kappa), location_fns=[])
+
+        problem = smoothed(psi, args.smoothing if smoothing else "element",
+                           (0,) if nodal else ())         # phase 0: the resin
+    else:
+        class Solid(fe.Problem):
+            def get_energy_density(self):
+                return psi
+
+        problem = Solid(mesh, vec=3, dim=3, ele_type=ele_type, location_fns=[])
+    if shear:
+        # Simple shear gamma_xz: the bottom held, the top moved along x by the load factor
+        # and held in y, free in z (the fibres keep their length as they tilt). In x and y
+        # only the nodes off the periodic sides are held: those x/y dofs of the side nodes
+        # carry the macroscopic strains, which stay free; the z of the side nodes is held
+        # with their whole periodic class, as in compression.
+        held_bottom, held_top = on_bottom & ~paired, on_top & ~paired
+        bc = fe.DirichletBC.from_specs(problem, [
+            fe.DirichletBCSpec(nodes=on_bottom, component="z", value=0.0),
+            fe.DirichletBCSpec(nodes=held_bottom, component="x", value=0.0),
+            fe.DirichletBCSpec(nodes=held_bottom, component="y", value=0.0),
+            fe.DirichletBCSpec(nodes=held_top, component="x", value=1.0),  # times the load factor
+            fe.DirichletBCSpec(nodes=held_top, component="y", value=0.0),
+        ])
+        load_component, load_sign = 0, 1.0
+    else:
+        bc = fe.DirichletBC.from_specs(problem, [
+            fe.DirichletBCSpec(nodes=on_bottom, component="z", value=0.0),
+            fe.DirichletBCSpec(nodes=on_top, component="z", value=-1.0),   # times the load factor
+            fe.DirichletBCSpec(nodes=[pin_node], component="x", value=0.0),
+            fe.DirichletBCSpec(nodes=[pin_node], component="y", value=0.0),
+        ] + ([] if periodic else [fe.DirichletBCSpec(nodes=[pin_y_node], component="y", value=0.0)]))
+        load_component, load_sign = 2, -1.0
+    # the reaction on the moved face (the rows of paired side nodes cancel in pairs)
+    top_rows = np.flatnonzero((np.arange(n_full) % 3 == load_component) & on_top.repeat(3))
+    # shear: gamma also from the core, the slope of u_x over z in the middle half of the
+    # height, away from the boundary layers at the held ends
+    core = np.flatnonzero((z > z0 + 0.25 * (z1 - z0)) & (z < z0 + 0.75 * (z1 - z0)))
+    core_z = z[core] - z[core].mean()
+
+    def core_gamma(u_flat):
+        ux = np.asarray(u_flat)[3 * core]
+        return float(np.dot(core_z, ux - ux.mean()) / np.dot(core_z, core_z))
 
     tp = fe.TracedParams(volume_vars=(
         jnp.asarray(material, jnp.float64),
         *(jnp.asarray(direction[:, k], jnp.float64) for k in range(3)),
     ))
-    ts = fe.TracedStructure.from_problem(problem)
     # The load factor of the continuation is the top displacement (bc holds -1 there):
     # strain = load factor / height.
-    if args.solver == "direct":
-        linear, preconditioner = fe.DirectSolverOptions(), None
+    amg_options = fe.AMGOptions(near_nullspace="rigid_body", smoother_omega=4.0 / 3.0,
+                                smoother_withrho=True)
+    krylov = fe.KrylovSolverOptions(solver="gmres", tol=args.krylov_tol, atol=0.0,
+                                    maxiter=args.krylov_maxiter, restart=50)
+    arc_options = fe.ArcLengthOptions(tol=args.tol, max_iter=args.max_iter)
+    bc0 = bc.replace_vals(0.0 * bc.bc_vals)
+    if not custom:
+        ts = fe.TracedStructure.from_problem(problem)
+        if args.solver == "direct":
+            linear, preconditioner = fe.DirectSolverOptions(), None
+        else:
+            # GMRES (the tangent is indefinite past the peak) with smoothed-aggregation AMG
+            # (rigid-body near-null-space), rebuilt from the tangent of every iteration.
+            # With periodic sides the hierarchy is built on the nodal unknowns only and the
+            # three macroscopic strains are eliminated exactly (feax.solvers.schur).
+            linear = krylov
+            preconditioner = fe.amg(problem, bc0, tp, amg_options, traced_structure=ts,
+                                    projection=P)
+            print(preconditioner)
+        arc = fe.create_arclength_solver(problem, bc, P, linear, preconditioner,
+                                         traced_structure=ts, options=arc_options)
+
+        def full_res(u):
+            return jax.flatten_util.ravel_pytree(
+                get_res(problem, problem.unflatten_fn_sol_list(u), tp, ts))[0]
     else:
-        # GMRES (the tangent is indefinite past the peak) with smoothed-aggregation AMG
-        # (rigid-body near-null-space), rebuilt from the tangent of every iteration. With
-        # periodic sides the hierarchy is built on the nodal unknowns only and the three
-        # macroscopic strains are eliminated exactly (feax.solvers.schur).
-        linear = fe.KrylovSolverOptions(solver="gmres", tol=args.krylov_tol, atol=0.0,
-                                        maxiter=2000, restart=50)
-        preconditioner = fe.amg(
-            problem, bc.replace_vals(0.0 * bc.bc_vals), tp,
-            fe.AMGOptions(near_nullspace="rigid_body", smoother_omega=4.0 / 3.0,
-                          smoother_withrho=True),
-            traced_structure=ts, projection=P)
-        print(preconditioner)
-    arc = fe.create_arclength_solver(
-        problem, bc, P, linear, preconditioner, traced_structure=ts,
-        options=fe.ArcLengthOptions(tol=args.tol, max_iter=args.max_iter),
-    )
+        from feax.experimental.arclength import amg_linearizer, arclength_solver
+        residual = problem.residual_function()      # a pytree: passed into the jits
+        # the exact tangent, assembled on the GPU on a pattern fixed once
+        tangent = problem.tangent_assembler(bc, projection=P, verbose=True)
+        if args.solver == "direct":
+            # factorized by the direct solver (one analysis for the whole path)
+            arc = arclength_solver(bc, P, residual, tangent=tangent.assemble,
+                                   options=arc_options, problem=problem)
+        else:
+            # GMRES on it, preconditioned by AMG built from the element-wise tangent (the
+            # smoothed one is too wide for a good coarsening; resin bulk scaled by
+            # --pre-bulk); the macroscopic strains are eliminated exactly on the smoothed
+            # tangent's own pattern
+            element = smoothed(make_energy(args.material, bulk=args.pre_bulk)[0], "element")
+            build = element.tangent_assembler(bc, projection=P, verbose=True)
+            u0 = jnp.zeros(n_full)
+            preconditioner = fe.amg_from_matrix(problem, bc0, build.assemble(u0, tp), amg_options,
+                                                projection=P, operator=tangent.assemble(u0, tp))
+            print(preconditioner)
+            arc = arclength_solver(bc, P, residual, options=arc_options, problem=problem,
+                                   linearize=amg_linearizer(tangent.assemble, preconditioner, krylov,
+                                                            build=build.assemble, log=True,
+                                                            right=args.krylov_right,
+                                                            elimination=args.elimination))
+
+        def full_res(u):
+            return residual(u, tp)
 
     @jax.jit
+    def _top_force(res, tp_, u):
+        return jnp.sum(res(u, tp_)[top_rows])  # the reaction on the pushed face
+
+    # made once (a new Partial would recompile): with custom the residual's
+    # arrays are leaves, arguments of the compiled function
+    force_res = residual if custom else jax.tree_util.Partial(lambda u, tp_: full_res(u))
+
     def top_force(u):
-        r = jax.flatten_util.ravel_pytree(
-            get_res(problem, problem.unflatten_fn_sol_list(u), tp, ts))[0]
-        return jnp.sum(r[top_rows])  # the reaction on the pushed face
+        return _top_force(force_res, tp, u)
 
     stress_fn = jax.jit(jax.vmap(jax.grad(psi)))  # first Piola-Kirchhoff
     energy_fn = jax.jit(jax.vmap(psi))
@@ -349,11 +486,22 @@ def main():
     def fields(u_flat):
         """Point and cell fields of a state, for the XDMF series and the VTU files."""
         disp = np.asarray(u_flat).reshape(-1, 3)
-        grad, _ = cell_gradients(points, cells, disp)
+        # TET10: the cell fields are those of the linear field through the corner nodes
+        grad, _ = cell_gradients(points, cells[:, :4], disp)
+        if smoothing:   # the mean smoothed gradient of each element
+            grad = np.asarray(problem.cell_gradients(jnp.asarray(u_flat)))
         g = jnp.asarray(grad)
         F = grad + np.eye(3)
         J = np.linalg.det(F)
-        sigma = np.einsum("cij,ckj->cik", np.asarray(stress_fn(g, *tp.volume_vars)), F) / J[:, None, None]
+        pk1 = np.array(stress_fn(g, *tp.volume_vars))
+        energy = np.array(energy_fn(g, *tp.volume_vars))
+        if nodal:   # the resin's volumetric part, from the mean nodal tr E of each element
+            resin_ids = np.flatnonzero(material == 0)
+            th = np.asarray(problem.nodal_volumetric_strain(jnp.asarray(u_flat)))[
+                cells[resin_ids]].mean(1)
+            pk1[resin_ids] += kappa * th[:, None, None] * F[resin_ids]
+            energy[resin_ids] += 0.5 * kappa * th ** 2
+        sigma = np.einsum("cij,ckj->cik", pk1, F) / J[:, None, None]
         s_dev = sigma - np.trace(sigma, axis1=1, axis2=2)[:, None, None] * np.eye(3) / 3
         strain = 0.5 * (np.einsum("cki,ckj->cij", F, F) - np.eye(3))
         a = np.einsum("cij,cj->ci", F, fibre_axis)                 # the fibre axis, deformed
@@ -367,7 +515,7 @@ def main():
             ("pressure", -np.trace(sigma, axis1=1, axis2=2) / 3.0),
             ("strain", sym6(strain)),                              # Green-Lagrange
             ("gamma_eq", np.where(material == 0, np.asarray(g_fn(g)), 0.0)),   # resin
-            ("energy_density", np.asarray(energy_fn(g, *tp.volume_vars))),
+            ("energy_density", energy),
             ("volume_ratio", J),
             ("fibre_direction", a_unit),
             ("fibre_rotation_deg", np.where(is_fibre, np.degrees(np.arccos(cos)), 0.0)),
@@ -381,9 +529,14 @@ def main():
         xdmf.write_iteration(step, point_infos=point_infos, cell_infos=cell_infos)
 
     stem = (args.mesh.stem + ("" if periodic else "_free")     # separate outputs per --sides
-            + ("" if args.solver == "direct" else "_amg"))          # and per --solver
+            + ("_shear" if shear else "")                          # and per --load
+            + ("" if args.solver == "direct" else "_amg")           # and per --solver
+            + ("_nodal" if nodal else "")                          # and per --volumetric
+            + ("" if not smoothing else "_" + args.smoothing)       # and per --smoothing
+            + ("" if Path(args.material).resolve() == DEFAULT_MATERIAL.resolve()
+               else "_" + Path(args.material).stem))                 # and per --material
     out_csv = args.mesh.with_name(stem + "_nonlinear.csv")
-    history = [(0.0, 0.0, 0)]
+    history = [(0.0, 0.0, 0) + ((0.0,) if shear else ())]
     state = arc.init()
     # The arc length weighs the load factor by |dx/dlam| of the first step, so a step
     # ds moves a linear response by ds / (sqrt(2) |dx/dlam|) in load factor: set the
@@ -393,7 +546,8 @@ def main():
     ds, ds_max, ds_min = (per_strain * v for v in (args.step, args.max_step, args.min_step))
     peak, u_peak = 0.0, None
     t_start = time.perf_counter()
-    print(f"{'strain':>10} {'stress[MPa]':>12} {'iter':>5} {'step':>9} {'time[s]':>8}")
+    print(f"{'gamma' if shear else 'strain':>10} {'tau[MPa]' if shear else 'stress[MPa]':>12} "
+          f"{'iter':>5} {'step':>9} {'time[s]':>8}" + (f" {'gamma_core':>10}" if shear else ""))
     # The history is written as it grows, and Ctrl-C ends the run cleanly: the fields
     # of the peak and of the last state are still written. The displacement of every
     # step goes into one XDMF time series; its time is the step number, the row of the
@@ -401,7 +555,8 @@ def main():
     out_xdmf = args.mesh.with_name(stem + "_steps.xdmf")
     with out_csv.open("w", newline="") as csv_file, fe.XDMFWriter(mesh, out_xdmf) as xdmf:
         writer = csv.writer(csv_file)
-        writer.writerow(["step", "strain", "stress_MPa", "corrector_iterations"])
+        writer.writerow(["step", "gamma", "tau_MPa", "corrector_iterations", "gamma_core"] if shear
+                        else ["step", "strain", "stress_MPa", "corrector_iterations"])
         writer.writerow((0, *history[0]))
         save_step(xdmf, 0, np.zeros(n_full))
         try:
@@ -416,13 +571,15 @@ def main():
                     continue
                 state = new
                 strain = state.lam / height
-                stress = -float(top_force(state.u)) / area
-                history.append((strain, stress, state.iterations))
+                stress = load_sign * float(top_force(state.u)) / area
+                history.append((strain, stress, state.iterations)
+                               + ((core_gamma(state.u),) if shear else ()))
                 writer.writerow((len(history) - 1, *history[-1]))
                 csv_file.flush()
                 save_step(xdmf, len(history) - 1, state.u)
                 print(f"{strain:10.5f} {stress:12.2f} {state.iterations:5d} {ds / per_strain:9.2e} "
-                      f"{time.perf_counter() - t_start:8.0f}", flush=True)
+                      f"{time.perf_counter() - t_start:8.0f}"
+                      + (f" {history[-1][3]:10.5f}" if shear else ""), flush=True)
                 if stress > peak:
                     peak, u_peak = stress, np.asarray(state.u)
                 elif stress < args.drop * peak:
