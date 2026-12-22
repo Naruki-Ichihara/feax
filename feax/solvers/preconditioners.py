@@ -419,19 +419,30 @@ class AMGOptions:
         Number of candidate vectors for ``near_nullspace="adaptive_sa"``.
     cycle : str, default "V"
         Multigrid cycle type ("V", "W", "F").
-    smoother_omega : float, default 0.67
-        Damped-Jacobi relaxation factor (undamped Jacobi diverges on elasticity).
+    smoother_omega : float, default 4/3
+        Damped-Jacobi relaxation factor. With ``smoother_withrho`` (default) it
+        is divided by the spectral radius of ``D⁻¹A`` on each level, so 4/3 is
+        PyAMG's own Jacobi default. Without it the factor is used as given, and
+        must then be small enough for the mesh (undamped Jacobi diverges on
+        elasticity; 0.67 is not enough on stretched elements).
     smoother_sweeps : int, default 2
         Jacobi sweeps per pre/post smoothing.
-    smoother_withrho : bool, default False
+    smoother_withrho : bool, default True
         Scale the relaxation factor by the spectral radius of ``D⁻¹A`` on each
-        level (``omega / rho``, PyAMG's own Jacobi default with ``omega=4/3``).
-        On a periodic fibre/matrix cell this took 60 -> 46 iterations (linear)
-        and 124 -> 90 (at the peak load) against ``omega=0.67`` unscaled.
+        level (``omega / rho``). Against a fixed ``omega=0.67`` this took 33 -> 18
+        iterations on cubic elements and 2004 -> 142 on 16:1 stretched ones.
     coarse_solver : str, default "pinv"
         AMJax coarse-grid solver ("pinv", "lu", "qr", "jacobi").
     strength : float, optional
         SA strength-of-connection threshold (PyAMG default when None).
+    block_size : int, optional
+        Size of the nodal blocks the aggregation works on. ``None`` (default):
+        the number of components of a single vector field (3 for 3D
+        elasticity), else 1. Matters together with ``strength``.
+    prolongation : str, default "jacobi"
+        How the tentative prolongation is smoothed: ``"jacobi"`` (PyAMG default)
+        or ``"energy"`` (energy minimisation, 4 CG steps). On stretched elements
+        ``"energy"`` with ``strength`` around 0.1 keeps the coarse levels small.
     rebuild_every : int or None, default None
         Newton-only: how often to rebuild the hierarchy from the *current*
         tangent during a nonlinear solve (the near-null-space is always reused).
@@ -453,11 +464,13 @@ class AMGOptions:
     near_nullspace: Optional[object] = None
     num_nullspace: Optional[int] = None
     cycle: str = "V"
-    smoother_omega: float = 0.67
+    smoother_omega: float = 4.0 / 3.0
     smoother_sweeps: int = 2
-    smoother_withrho: bool = False
+    smoother_withrho: bool = True
     coarse_solver: str = "pinv"
     strength: Optional[float] = None
+    block_size: Optional[int] = None
+    prolongation: str = "jacobi"
     rebuild_every: Optional[int] = None
     lag_tol: float = 1e-3
 
@@ -469,6 +482,9 @@ class AMGOptions:
                     f"Invalid near_nullspace preset: {self.near_nullspace!r}. "
                     f"Choose from {valid_ns}, or pass an (n_dof, k) array."
                 )
+        if self.prolongation not in ("jacobi", "energy"):
+            raise ValueError(
+                f"Invalid prolongation: {self.prolongation!r}. Choose 'jacobi' or 'energy'.")
 
 
 class _SplitCache(dict):
