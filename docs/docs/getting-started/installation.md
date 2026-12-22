@@ -136,6 +136,10 @@ JAX (e.g. Docker's NVCR base).
 >
 > The Docker image does this automatically (official wheel on x86_64, source
 > build on other arches).
+>
+> For cuDSS's multi-GPU mode (`CUDSSOptions(devices=...)`), build spineax from
+> `git+https://github.com/Naruki-Ichihara/spineax.git` the same way; see
+> [Scale: one direct solve on several GPUs](../examples/multi_gpu_direct.md).
 
 ## Docker
 

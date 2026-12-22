@@ -109,8 +109,16 @@ GPU after factorisation.
 
 ## What you need
 
-- A spineax built with cuDSS MG mode: its `analyze` takes `devices`. Without it feax raises a
-  `RuntimeError` that says so, rather than quietly solving on one GPU.
+- A spineax built with cuDSS MG mode: its `analyze` takes `devices`. The PyPI release does not
+  have it yet; build it from the fork that does, after feax and with `--no-deps` as in
+  [Installation](../getting-started/installation.md):
+
+  ```bash
+  pip install --no-deps lineax
+  pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihara/spineax.git
+  ```
+
+  Without it feax raises a `RuntimeError` that says so, rather than quietly solving on one GPU.
 - Run with `XLA_PYTHON_CLIENT_PREALLOCATE=false`, so that XLA does not reserve the memory of
   the other GPUs before cuDSS needs it.
 
