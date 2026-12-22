@@ -320,7 +320,15 @@ def create_iterative_solve_fn(options: KrylovSolverOptions, preconditioner=None)
     def operator_and_M(A, override):
         op = LinearOperator.wrap(A)
         P = preconditioner if override is None else override
-        return op.matvec, (None if P is None else P(op))
+        M = None if P is None else P(op)
+        # "auto": multiply with the assembled values when they exist anyway (the
+        # preconditioner assembled them, or A came assembled), else matrix-free.
+        mode = options.operator
+        if mode == "assembled" or (mode == "auto" and op.has_csr):
+            mv = op.assembled_matvec()
+            if mv is not None:
+                return mv, M
+        return op.matvec, M
 
     if options.solver == "cg":
         def solve(A, b, x0, preconditioner=None):

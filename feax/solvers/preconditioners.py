@@ -122,6 +122,46 @@ class LinearOperator:
     def has_csr(self) -> bool:
         return self._csr is not None
 
+    def assembled_matvec(self):
+        """``v -> A @ v`` from the assembled CSR values (assembling them if this
+        operator is matrix-free), or ``None`` where that does not apply (the
+        transposed or batched operator, or a pattern whose row width is not
+        static).
+
+        When the rows are about equally wide (structured FE patterns), the
+        values are laid out once as ELL -- every row padded to the widest --
+        and the product is one gather and a dense row sum: no scatter and no
+        segmented reduction, about 2-4x faster on a GPU than the CSR forms and
+        than the residual-JVP matvec. Otherwise it is :func:`feax.assembler.csr_matvec`.
+        The layout costs ``n * width`` values and indices; it is made here,
+        outside the Krylov loop."""
+        from feax.assembler import csr_matvec, csr_row_fanin
+        if self.transpose or self.batched:
+            return None
+        csr = self.csr
+        if csr.data.ndim != 1:
+            return None
+        indptr, indices, data = csr.indptr, csr.indices, csr.data
+        fan = csr_row_fanin(indptr)
+        if fan is None:                                  # traced pattern: take the problem's
+            src = self.structure if self.structure is not None else self.problem
+            ref = getattr(src, "csr_indptr", None) if src is not None else None
+            if ref is None or not self.has_csr_pattern_of(src):
+                ref = getattr(self.problem, "csr_indptr", None)
+            fan = csr_row_fanin(ref) if ref is not None else None
+            if fan is None:
+                return None
+        n, nnz = indptr.shape[0] - 1, indices.shape[0]
+        if fan == 0 or n * fan > 2 * nnz:                # ragged rows: padding would dominate
+            return lambda v: csr_matvec(data, v, indptr, indices, fan)
+        start = indptr[:-1]
+        j = jnp.arange(fan, dtype=indptr.dtype)
+        slot = jnp.minimum(start[:, None] + j[None, :], max(nnz - 1, 0))
+        live = j[None, :] < (indptr[1:] - start)[:, None]
+        ell = jnp.where(live, data[slot], 0.0)
+        col = jnp.where(live, indices[slot], 0)
+        return lambda v: (ell * v[col]).sum(axis=1)
+
     @property
     def csr(self) -> CSRMatrix:
         if self._csr is None:

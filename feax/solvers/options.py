@@ -799,6 +799,14 @@ class KrylovSolverOptions(AbstractSolverOptions):
         If None, defaults to min(200, n) where n is the system size.
     x0_fn : callable, optional
         Custom function to compute initial guess: f(current_sol) -> x0.
+    operator : str, default "auto"
+        How the Krylov method multiplies by the operator:
+        - "matfree": the matrix-free matvec (a residual JVP); nothing assembled.
+        - "assembled": the assembled CSR values, laid out as ELL for patterns
+          with near-uniform rows (one gather and a row sum per product). The
+          fastest product, at the cost of one assembly and the matrix in memory.
+        - "auto": "assembled" when the values exist anyway (a preconditioner
+          such as :func:`feax.jacobi` assembled them), else "matfree".
 
     Notes
     -----
@@ -812,8 +820,12 @@ class KrylovSolverOptions(AbstractSolverOptions):
     maxiter: int = 10000
     restart: Optional[int] = None
     x0_fn: Optional[Callable] = None
+    operator: str = "auto"
 
     def __post_init__(self):
+        if self.operator not in ("auto", "matfree", "assembled"):
+            raise ValueError(
+                f"Invalid operator: {self.operator}. Choose from ('auto', 'matfree', 'assembled')")
         valid_solvers = ("auto", "cg", "bicgstab", "gmres")
         if self.solver not in valid_solvers:
             raise ValueError(
@@ -867,6 +879,7 @@ def resolve_iterative_solver(
         maxiter=options.maxiter,
         restart=options.restart,
         x0_fn=options.x0_fn,
+        operator=options.operator,
         check_convergence=options.check_convergence,
         convergence_threshold=options.convergence_threshold,
         verbose=options.verbose,
