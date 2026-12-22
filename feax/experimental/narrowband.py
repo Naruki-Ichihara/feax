@@ -430,3 +430,41 @@ def create_sensitivity_filter(grid, rmin: float):
         return num / (Hs * onp.maximum(1e-3, onp.asarray(rho_active, float)) + 1e-30)
 
     return filt
+
+
+def create_sensitivity_filter_dense(grid, rmin: float):
+    """Device-side form of :func:`create_sensitivity_filter`: the same cone-weighted
+    sensitivity filter, computed on the full grid with shifted sums in JAX.
+
+    Returns a jitted ``filt(rho, dc, active) -> dc_filtered``; the three arguments and
+    the result are ``(nx, ny, nz)`` arrays on the device, ``dc`` zero outside the band
+    and ``active`` the band mask. Inside the band the values equal those of the
+    host filter; outside it the result is zero. It costs a few full-grid arrays of
+    memory but no host transfer, so it suits a loop that keeps the design on the
+    device.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    r = int(onp.ceil(rmin)) - 1
+    offs = [(di, dj, dk, max(0.0, rmin - float(onp.sqrt(di * di + dj * dj + dk * dk))))
+            for di in range(-r, r + 1) for dj in range(-r, r + 1) for dk in range(-r, r + 1)]
+    offs = [o for o in offs if o[3] > 0.0]
+    nx, ny, nz = grid.nx, grid.ny, grid.nz
+
+    def cone(a):
+        """Sum of w * a over the in-grid neighbours (zero outside the grid)."""
+        ap = jnp.pad(a, r) if r > 0 else a
+        out = jnp.zeros_like(a)
+        for di, dj, dk, w in offs:
+            out = out + w * ap[r + di:r + di + nx, r + dj:r + dj + ny, r + dk:r + dk + nz]
+        return out
+
+    @jax.jit
+    def filt(rho, dc, active):
+        Hs = cone(jnp.ones_like(rho))
+        num = cone(rho * dc)
+        return jnp.where(active, num / (Hs * jnp.maximum(1e-3, rho) + 1e-30), 0.0)
+
+    return filt
+

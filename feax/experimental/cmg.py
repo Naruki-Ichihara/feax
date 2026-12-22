@@ -229,6 +229,16 @@ class Material:
     def matvec(self, state, ue):
         raise NotImplementedError
 
+    def matvec_corner(self, state, ue, corner):
+        """The ``vec`` rows of :meth:`matvec` that belong to one corner per cell
+        (``corner``: ``(CE,)`` local corner index) -> ``(CE, vec)``. Used by the
+        coloured smoother, which needs the residual on one colour only. This
+        default computes the whole element product; a material overrides it when
+        the rows are cheaper on their own."""
+        v = ue.shape[1] // 8
+        ye = self.matvec(state, ue).reshape(-1, 8, v)
+        return jnp.take_along_axis(ye, corner[:, None, None], axis=1)[:, 0]
+
     def node_blocks(self, state):
         raise NotImplementedError
 
@@ -276,6 +286,10 @@ class ScalarMaterial(Material):
 
     def matvec(self, state, ue):
         return state[:, None] * (ue @ self.KE.astype(ue.dtype))
+
+    def matvec_corner(self, state, ue, corner):
+        KEr = self.KE.astype(ue.dtype).reshape(8, self.vec, 8 * self.vec)
+        return state[:, None] * jnp.einsum('eaj,ej->ea', KEr[corner], ue)
 
     def node_blocks(self, state):
         return state[:, None, None, None] * self.KEd.astype(state.dtype)[None]
@@ -417,6 +431,18 @@ def auto_levels(dims, floor=16):
     return L
 
 
+def _compact(ids, n):
+    """Sorted unique values of ``ids`` (integers in ``[0, n)``) and the rank table
+    ``rank[v]`` = position of ``v`` among them. A mask and a cumulative sum: for
+    band-sized index sets this is several times faster than ``unique`` +
+    ``searchsorted``, and gives the same numbering."""
+    mask = onp.zeros(n, bool)
+    mask[ids] = True
+    rank = onp.cumsum(mask, dtype=onp.int32 if n < 2**31 else onp.int64)
+    rank -= 1
+    return onp.flatnonzero(mask), rank
+
+
 def build_geometry(grid, cells0, n_levels=None):
     """Per-level band geometry (cells, nodes, corner->node map, transfers) for
     an active-cell set — everything cmg needs that does not depend on the
@@ -432,8 +458,9 @@ def build_geometry(grid, cells0, n_levels=None):
         ex = cells // nyz; rem = cells % nyz; ey = rem // nz; ez = rem % nz
         cn = onp.stack([(ex + dx) * nn1 + (ey + dy) * nz1 + (ez + dz)
                         for (dx, dy, dz) in _CORNERS], axis=1)
-        nodes = onp.unique(cn)
-        ncid = onp.searchsorted(nodes, cn)                          # (na, 8) compact
+        nodes, rank = _compact(cn, (nx + 1) * nn1)
+        ncid = rank[cn].astype(onp.int64)                           # (na, 8) compact
+        del rank
         ni = nodes // nn1; rr = nodes % nn1; nj = rr // nz1; nk = rr % nz1
         color = (ni % 2) * 4 + (nj % 2) * 2 + (nk % 2)
         levels.append(dict(cells=cells, nodes=nodes, ncid=ncid, nnode=nodes.size,
@@ -442,7 +469,7 @@ def build_geometry(grid, cells0, n_levels=None):
             # ceil-halved coarse dims -> arbitrary (incl. odd) sizes coarsen;
             # each fine cell (ex,ey,ez) maps to coarse (ex//2,ey//2,ez//2).
             cnx, cny, cnz = (nx + 1) // 2, (ny + 1) // 2, (nz + 1) // 2
-            cells = onp.unique((ex // 2) * (cny * cnz) + (ey // 2) * cnz + (ez // 2))
+            cells = _compact((ex // 2) * (cny * cnz) + (ey // 2) * cnz + (ez // 2), cnx * cny * cnz)[0]
             nx, ny, nz = cnx, cny, cnz
     for l in range(L - 1):
         _build_transfer(levels[l], levels[l + 1])
@@ -477,6 +504,83 @@ def _build_transfer(fine, coarse):
 # ---------------------------------------------------------------------------
 # The solver
 # ---------------------------------------------------------------------------
+
+def _color_plan(lev, v):
+    """For every cell and colour, the local corner that carries that colour and
+    its node: ``ccorner``, ``cnode`` ``(CE, 8)``. On the structured grid a cell
+    has exactly one node of each of the 8 colours. (Padded cells get an arbitrary
+    corner; their state is zero.)"""
+    nc = lev["edof"][:, 0::v] // v
+    corner = jnp.argsort(lev["color"][nc], axis=1).astype(jnp.int32)
+    return dict(ccorner=corner, cnode=jnp.take_along_axis(nc, corner, axis=1))
+
+
+def _smooth_colors(material, v, u, b, lev, Dinv, sweeps, exchange=None):
+    """Multiplicative 8-colour block Gauss-Seidel. A colour's update needs the
+    residual on that colour's nodes only, and each cell touches exactly one of
+    them: per colour, one ``vec``-row product per cell (``matvec_corner``)
+    instead of the whole element matvec. The iterates equal those of the
+    full-residual form. ``exchange``: adds the neighbour slabs' part on shared
+    nodes (multi-device); ``lev`` may carry ``_color_plan`` (else made here)."""
+    CN = lev["color"].shape[0]
+    plan = lev if "ccorner" in lev else _color_plan(lev, v)
+    F = lev["free"].reshape(CN, v)
+    bn = b.reshape(CN, v)
+    un = u.reshape(CN, v)
+    for _ in range(sweeps):
+        for c in range(8):
+            ye = material.matvec_corner(lev["state"], un.reshape(-1)[lev["edof"]], plan["ccorner"][:, c])
+            Au = jnp.zeros((CN, v), u.dtype).at[plan["cnode"][:, c]].add(ye)
+            if exchange is not None:
+                Au = exchange(Au)
+            du = jnp.einsum("nab,nb->na", Dinv, (bn - Au) * F)
+            un = (un + (lev["color"] == c)[:, None] * du) * F
+    return un.reshape(-1)
+
+
+def _cheb_lmax(mv, Dinv, lev, v, dot, its=12):
+    """Largest eigenvalue of the block-Jacobi-scaled operator ``Dinv A`` of one
+    level (power iteration from the most oscillatory grid vector, a few matvecs),
+    with a 10% margin: the upper end of the Chebyshev smoother's interval."""
+    CN = lev["color"].shape[0]
+    col = lev["color"]
+    sign = 1.0 - 2.0 * (((col >> 2) + (col >> 1) + col) & 1)
+    x = jnp.repeat(sign.astype(lev["free"].dtype), v) * lev["free"]
+    T = lambda y: jnp.einsum("nab,nb->na", Dinv, mv(y).reshape(CN, v)).reshape(-1) * lev["free"]
+
+    def body(_, st):
+        x, lam = st
+        y = T(x)
+        lam = dot(x, y) / (dot(x, x) + 1e-300)
+        return y / (jnp.sqrt(dot(y, y)) + 1e-300), lam
+
+    _, lam = jax.lax.fori_loop(0, its, body, (x, jnp.zeros((), x.dtype)))
+    return 1.1 * lam
+
+
+def _smooth_cheb(v, u, b, lev, Dinv, degree, ratio, mv, zero_init=False):
+    """Chebyshev smoother of the given degree on ``Dinv A`` over
+    ``[lam/ratio, lam]`` (``lam = lev["lam"]``): ``degree`` matvecs (one fewer
+    from a zero start), against 8 per sweep of the coloured Gauss-Seidel. A
+    fixed polynomial in a symmetric operator, so the V-cycle stays a valid PCG
+    preconditioner."""
+    CN = lev["color"].shape[0]
+    F = lev["free"]
+    M = lambda r: jnp.einsum("nab,nb->na", Dinv, r.reshape(CN, v)).reshape(-1)
+    hi = lev["lam"]; lo = hi / ratio
+    theta, delta = 0.5 * (hi + lo), 0.5 * (hi - lo)
+    sigma = theta / delta; rho = 1.0 / sigma
+    r = b * F if zero_init else (b - mv(u)) * F
+    d = M(r) / theta
+    u = u + d
+    for _ in range(1, degree):
+        rho_n = 1.0 / (2.0 * sigma - rho)
+        r = (b - mv(u)) * F
+        d = rho_n * rho * d + (2.0 * rho_n / delta) * M(r)
+        u = u + d
+        rho = rho_n
+    return u * F
+
 
 class NarrowBandCMG:
     """Matrix-free O(band) geometric-MG (MGPCG) solver for a structured band.
@@ -513,8 +617,15 @@ class NarrowBandCMG:
 
     def __init__(self, grid, fixed_pred, *, material=None, n_levels=None,
                  nu=0.3, Emin=1e-9, E0=1.0, penal=3.0, pre=2, post=2,
-                 cg_tol=1e-8, cg_maxit=200, bucket=512, precision="double"):
+                 cg_tol=1e-8, cg_maxit=200, bucket=512, precision="double",
+                 smoother="gs", cheb_ratio=4.0):
         self.grid = grid
+        if smoother not in ("gs", "chebyshev"):
+            raise ValueError(f"smoother must be 'gs' or 'chebyshev', got {smoother!r}")
+        # "gs": 8-colour block Gauss-Seidel, pre/post = sweeps (8 matvecs each).
+        # "chebyshev": block-Jacobi Chebyshev, pre/post = polynomial degree (one
+        # matvec each) over [lam_max / cheb_ratio, lam_max].
+        self.smoother, self.cheb_ratio = smoother, float(cheb_ratio)
         self.bucket = int(bucket)
         if precision not in ("double", "mixed"):
             raise ValueError(f"precision must be 'double' or 'mixed', got {precision!r}")
@@ -601,16 +712,11 @@ class NarrowBandCMG:
         blk = blk * F[:, :, None] * F[:, None, :] + jnp.eye(v, dtype=nb.dtype)[None] * (1.0 - F)[:, :, None]
         return jnp.linalg.inv(blk)
 
-    def _smooth_j(self, u, b, lev, Dinv, sweeps):
-        v = self.vec
-        CN = lev["color"].shape[0]
-        for _ in range(sweeps):
-            for c in range(8):
-                r = (b - self._mv_j(u, lev)) * lev["free"]
-                du = jnp.einsum("nab,nb->na", Dinv, r.reshape(CN, v))
-                un = u.reshape(CN, v) + (lev["color"] == c)[:, None] * du
-                u = un.reshape(-1) * lev["free"]
-        return u
+    def _smooth_j(self, u, b, lev, Dinv, sweeps, zero_init=False):
+        if self.smoother == "chebyshev":
+            return _smooth_cheb(self.vec, u, b, lev, Dinv, sweeps, self.cheb_ratio,
+                                lambda x: self._mv_j(x, lev), zero_init)
+        return _smooth_colors(self.material, self.vec, u, b, lev, Dinv, sweeps)
 
     def _coarse_solve_cg(self, b, lev, Dinv, coarse):
         """Matrix-free (block-Jacobi preconditioned) Krylov solve of the coarsest
@@ -640,7 +746,7 @@ class NarrowBandCMG:
                 return _solve_with(token, (b * fc).astype(jnp.float64)).astype(b.dtype) * fc
             return self._coarse_solve_cg(b, lev, Dinvs[l], coarse)
         u = jnp.zeros_like(b)
-        u = self._smooth_j(u, b, lev, Dinvs[l], self.pre)
+        u = self._smooth_j(u, b, lev, Dinvs[l], self.pre, zero_init=True)
         r = (b - self._mv_j(u, lev)) * lev["free"]
         clev = P[l + 1]; CNc = clev["color"].shape[0]
         rn = r.reshape(lev["color"].shape[0], v)
@@ -659,6 +765,11 @@ class NarrowBandCMG:
         Dinvs = [self._dinv_j(Pm[l]) for l in range(self.L - 1)]
         # coarsest needs a block-Jacobi preconditioner only for the iterative path
         Dinvs += [None if coarse["cudss"] else self._dinv_j(Pm[-1])]
+        if self.smoother == "chebyshev":                    # once, outside the loop
+            Pm = [{**Pm[l], "lam": _cheb_lmax(lambda x, l=l: self._mv_j(x, Pm[l]), Dinvs[l], Pm[l],
+                                              self.vec, jnp.vdot)} for l in range(self.L - 1)] + [Pm[-1]]
+        else:
+            Pm = [{**Pm[l], **_color_plan(Pm[l], self.vec)} for l in range(self.L)]
         f0 = P[0]["free"]; b = b * f0; u = u0 * f0
         A = lambda x: self._mv_j(x, P[0])
         mdt = Pm[0]["free"].dtype
