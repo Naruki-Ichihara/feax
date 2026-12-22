@@ -138,6 +138,8 @@ const config: Config = {
           position: 'left',
           label: 'API',
         },
+        {to: '/examples/', label: 'Examples', position: 'left'},
+        {to: '/benchmarks', label: 'Benchmarks', position: 'left'},
         {
           href: 'https://github.com/Naruki-Ichihara/feax',
           label: 'GitHub',

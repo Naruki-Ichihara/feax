@@ -79,6 +79,69 @@
   letter-spacing: -0.03em;
 }
 
+.heroLead {
+  margin: 1.6rem 0 0;
+  max-width: 34ch;
+  font-size: clamp(1.05rem, 1.5vw, 1.3rem);
+  line-height: 1.45;
+  color: #3a3d44;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 1.8rem;
+}
+
+.heroStart {
+  display: inline-block;
+  padding: 0.7rem 1.3rem;
+  border-radius: 999px;
+  background: #17181b;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.98rem;
+  transition: background-color 0.2s ease;
+}
+
+.heroStart:hover {
+  background: var(--fx-orange);
+  color: #fff;
+  text-decoration: none;
+}
+
+.heroInstall {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.1rem;
+  border: 1px solid rgba(23, 24, 27, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(4px);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.9rem;
+  color: #17181b;
+  cursor: pointer;
+}
+
+.heroInstall:hover {
+  border-color: #17181b;
+}
+
+.heroPrompt {
+  color: var(--fx-orange);
+}
+
+.heroCopy {
+  margin-left: 0.4rem;
+  font-family: var(--ifm-font-family-base);
+  font-size: 0.75rem;
+  color: #6b6e76;
+}
+
 .heroCaption {
   position: absolute;
   right: clamp(1rem, 4vw, 3.5rem);

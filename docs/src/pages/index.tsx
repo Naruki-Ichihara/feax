@@ -105,12 +105,35 @@ function Hero() {
       <div className={styles.heroShade} />
       <div className={clsx('container', styles.heroInner)}>
         <h1 className={styles.title}>Simulation as<br />a <span className={styles.titleAccent}>function</span></h1>
+        <p className={styles.heroLead}>A differentiable finite element library for the GPU, written in JAX.</p>
+        <div className={styles.heroActions}>
+          <Link className={styles.heroStart} to="/getting-started/">Get started →</Link>
+          <InstallChip />
+        </div>
       </div>
       <div className={styles.heroCaption} data-settled={stage?.settled ? '1' : '0'}>
         {stage ? `GE bracket topology optimization | ${fmtCells(stage.cells)} cells` : '\u00a0'}
       </div>
       <div className={styles.scrollCue} aria-hidden="true"><span /></div>
     </section>
+  );
+}
+
+/** `pip install feax`, copied to the clipboard on a click. */
+function InstallChip() {
+  const [copied, setCopied] = useState(false);
+  const cmd = 'pip install feax';
+  return (
+    <button type="button" className={styles.heroInstall} aria-label={`Copy "${cmd}"`}
+      onClick={() => {
+        navigator.clipboard?.writeText(cmd).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1400);
+        }).catch(() => {});
+      }}>
+      <span className={styles.heroPrompt}>$</span> {cmd}
+      <span className={styles.heroCopy}>{copied ? 'copied' : 'copy'}</span>
+    </button>
   );
 }
 

@@ -155,7 +155,7 @@ function Scale() {
   return (
     <div className={styles.block} data-reveal>
       <div className={styles.headRow}>
-        <h3 className={styles.blockHead}>Scale, speed, exact.</h3>
+        <h3 className={styles.blockHead}>Exact, at scale.</h3>
         <Link className={styles.learn} to="/examples/multi_gpu_direct">Learn more →</Link>
       </div>
       <p className={styles.lead}>
