@@ -1,7 +1,7 @@
 """Condense benchmark results into the JSON the landing page charts read.
 
     python docs/tools/mosaic_bench_data.py RESULTS_DIR [-o docs/static/data/bench.json]
-        [--problem structural-mesh] [--feax-version 1.0.3]
+        [--problem structural-mesh] [--feax-version 1.1.0]
         [--mg SPINEAX_OUT_DIR] [--topopt TOPOPT_LOG]
 
 Three sources, the last two optional:
