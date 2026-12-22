@@ -27,11 +27,12 @@ RUN CMAKE_POLICY_VERSION_MINIMUM=3.5 pip install --no-build-isolation nlopt
 COPY . /workspace
 WORKDIR /workspace
 
-# Install feax dependencies (core + cuda13 + sksparse + amg extras) from
-# pyproject.toml, except asdex. asdex declares jax>=0.11.0, which an NVCR
+# Install feax's dependencies from pyproject.toml: the core plus the extras
+# this image provides (cuda13, sksparse, amg, asd, mesh, io, gene, distributed;
+# gmsh comes from apt above). asdex declares jax>=0.11.0, which an NVCR
 # pre-release build (e.g. 0.11.0.devYYYYMMDD) does not satisfy under PEP 440, so
-# it is installed with --no-deps and its remaining deps are listed explicitly.
-RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb'))['project']; deps = p['dependencies'] + [d for e in ('cuda13', 'sksparse', 'amg') for d in p['optional-dependencies'][e]]; print('\n'.join(d for d in deps if not d.startswith('asdex')))" \
+# it is installed with --no-deps and its remaining dependency, numba, by hand.
+RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb'))['project']; deps = p['dependencies'] + [d for e in ('cuda13', 'sksparse', 'amg', 'asd', 'mesh', 'io', 'gene', 'distributed') for d in p['optional-dependencies'][e]]; print('\n'.join(d for d in deps if not d.startswith('asdex')))" \
         > /tmp/feax-requirements.txt && \
     pip install -r /tmp/feax-requirements.txt && \
     pip install --no-deps asdex && \
@@ -47,7 +48,7 @@ RUN pip install --no-deps -e .
 # every arch against the container's own jaxlib (matching the cuDSS FFI ABI at
 # runtime). cuDSS 1.x (libcudss.so.1, which loads libnvrtc.so.13 from the
 # nvidia-cuda-nvrtc wheel it pulls in), cuSPARSE and lineax are the runtime deps
-# installed here; jaxtyping / equinox already come from above.
+# installed here; jaxtyping / equinox already come from the cuda13 extra.
 # spineax's CMake only searches site-packages/nvidia/*/lib, so cuSPARSE must come from
 # the pip wheel (not /usr/local/cuda). nvidia-cuda-cccl provides <nv/target>, which
 # CUDA 13's cusparse.h -> cuda_fp16.h includes, for the source build.

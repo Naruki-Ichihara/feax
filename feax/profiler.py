@@ -361,8 +361,14 @@ class SolverProfile:
         return "\n".join(lines)
 
     def convergence_plot(self, ax=None):
-        """Plot residual convergence history (requires matplotlib)."""
-        import matplotlib.pyplot as plt
+        """Plot residual convergence history (requires matplotlib, ``io`` extra)."""
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError as exc:  # pragma: no cover - environment dependent
+            raise ImportError(
+                "convergence_plot draws with matplotlib, which is an optional "
+                "dependency: pip install \"feax[io]\"."
+            ) from exc
 
         if ax is None:
             _, ax = plt.subplots()

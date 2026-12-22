@@ -43,8 +43,8 @@ def _to_pyvista(mesh, density: onp.ndarray):
         import pyvista as pv
     except ImportError:
         raise ImportError(
-            "mesh_extraction requires pyvista. "
-            "Install with: pip install pyvista"
+            "mesh_extraction requires PyVista, which is an optional dependency: "
+            "pip install \"feax[mesh]\""
         )
 
     points = onp.asarray(mesh.points, dtype=onp.float64)
@@ -161,8 +161,8 @@ def extract_volume_mesh(
         import gmsh
     except ImportError:
         raise ImportError(
-            "extract_volume_mesh requires gmsh. "
-            "Install with: pip install gmsh"
+            "extract_volume_mesh requires Gmsh, which is an optional dependency: "
+            "pip install \"feax[gmsh]\""
         )
 
     # Step 1: extract closed surface

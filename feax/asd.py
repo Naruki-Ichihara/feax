@@ -31,7 +31,16 @@ import scipy.sparse as sp
 
 import jax
 import jax.numpy as np
-import asdex
+
+try:
+    import asdex
+except ImportError as exc:  # pragma: no cover - environment dependent
+    raise ImportError(
+        "feax.asd needs 'asdex' (sparse automatic differentiation), which is "
+        "an optional dependency: pip install \"feax[asd]\". The reduced / "
+        "periodic solvers with a preconditioner, assembled extra residuals, "
+        "feax.flat and feax.experimental.smoothed_strain all go through it."
+    ) from exc
 
 from .csr import CSRMatrix
 

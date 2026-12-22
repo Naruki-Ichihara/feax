@@ -89,7 +89,13 @@ def save_sol(
         raise ValueError(f"Unsupported element type '{element_type}' for VTK output")
     vtk_cell_type = _VTK_CELL_TYPE_ID[element_type]
 
-    import pyvista as pv
+    try:
+        import pyvista as pv
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise ImportError(
+            "Writing VTK files needs PyVista, which is an optional dependency: "
+            "pip install \"feax[io]\"."
+        ) from exc
 
     # Create output directory if needed
     sol_dir = os.path.dirname(sol_file)
@@ -335,7 +341,13 @@ class XDMFWriter:
     # -- context management --------------------------------------------------
 
     def __enter__(self) -> "XDMFWriter":
-        import h5py
+        try:
+            import h5py
+        except ImportError as exc:  # pragma: no cover - environment dependent
+            raise ImportError(
+                "XDMFWriter stores its fields in HDF5 through h5py, which is "
+                "an optional dependency: pip install \"feax[io]\"."
+            ) from exc
         # Truncate the .h5 file and write the mesh once.
         self._h5 = h5py.File(self._h5_filename, "w")
         self._h5.create_dataset("mesh/points", data=self._points)

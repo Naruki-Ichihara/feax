@@ -321,7 +321,13 @@ def run(
     -------
     OptResult
     """
-    import nlopt
+    try:
+        import nlopt
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise ImportError(
+            "The MMA driver wraps NLopt, which is an optional dependency: "
+            "pip install \"feax[gene]\"."
+        ) from exc
     from feax.gene import adaptive as adaptive_mod
     import feax as fe
 

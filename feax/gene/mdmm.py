@@ -4,7 +4,13 @@ from typing import Any, Callable, NamedTuple
 
 import jax
 import jax.numpy as np
-import optax
+try:
+    import optax
+except ImportError as exc:  # pragma: no cover - environment dependent
+    raise ImportError(
+        "feax.gene.mdmm builds on optax, which is an optional dependency: "
+        "pip install \"feax[gene]\"."
+    ) from exc
 
 
 class LagrangeMultiplier(NamedTuple):

@@ -286,6 +286,18 @@ _HEX_TO_TET6 = onp.array([
 ], dtype=onp.int32)
 
 
+def _import_pyvista():
+    """Import PyVista for the curved-geometry mesh constructors (``mesh`` extra)."""
+    try:
+        import pyvista as pv
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise ImportError(
+            "sphere_mesh and cylinder_mesh build their surface with PyVista, "
+            "which is an optional dependency: pip install \"feax[mesh]\"."
+        ) from exc
+    return pv
+
+
 def _tetrahedralize_surface(surface, mesh_size: float) -> Tuple[onp.ndarray, onp.ndarray]:
     """Fill a closed triangulated surface with TET4 elements via TetGen.
 
@@ -301,18 +313,15 @@ def _tetrahedralize_surface(surface, mesh_size: float) -> Tuple[onp.ndarray, onp
     points : np.ndarray, shape (n_nodes, 3)
     cells : np.ndarray, shape (n_cells, 4), int32
     """
-    # Imported here rather than at module scope, the way `pyvista` is a few
-    # functions below: both are required dependencies, and both cost more to
-    # import than every caller of this module should pay. TetGen being absent
-    # now means a broken install rather than a missing option, so the message
-    # says reinstall rather than "pip install tetgen".
+    # Imported here rather than at module scope: TetGen and PyVista are the
+    # `mesh` extra, needed only by sphere_mesh / cylinder_mesh, and both cost
+    # more to import than every caller of this module should pay.
     try:
         import tetgen
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise ImportError(
-            "'tetgen' is missing, but feax requires it: sphere_mesh and "
-            "cylinder_mesh are built on it. Reinstall feax, or install the "
-            "package directly with `pip install tetgen`."
+            "sphere_mesh and cylinder_mesh tetrahedralize a surface with "
+            "TetGen, which is an optional dependency: pip install \"feax[mesh]\"."
         ) from exc
 
     tet = tetgen.TetGen(surface.triangulate())
@@ -727,7 +736,7 @@ def sphere_mesh(
             f"Hexahedral meshing of curved geometry is no longer supported."
         )
 
-    import pyvista as pv
+    pv = _import_pyvista()
 
     # Surface resolution from the target edge length along a great circle.
     res = max(8, int(2.0 * onp.pi * radius / mesh_size))
@@ -792,7 +801,7 @@ def cylinder_mesh(
             f"Hexahedral meshing of curved geometry is no longer supported."
         )
 
-    import pyvista as pv
+    pv = _import_pyvista()
 
     axis_norm = onp.asarray(axis, dtype=onp.float64)
     axis_norm = axis_norm / onp.linalg.norm(axis_norm)

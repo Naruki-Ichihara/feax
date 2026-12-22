@@ -111,7 +111,13 @@ def visualize_stiffness_sphere(C, output_file, n_theta=30, n_phi=60):
     cells_np = onp.array(cells)
 
     # Create quad surface grid and save to VTK (9 = VTK_QUAD).
-    import pyvista as pv
+    try:
+        import pyvista as pv
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise ImportError(
+            "Writing VTK files needs PyVista, which is an optional dependency: "
+            "pip install \"feax[io]\"."
+        ) from exc
     grid = pv.UnstructuredGrid({9: cells_np}, points)
     grid.point_data["youngs_modulus"] = E_np.flatten()
     grid.save(output_file)

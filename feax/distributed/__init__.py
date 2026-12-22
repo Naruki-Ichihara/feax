@@ -108,7 +108,7 @@ def _load_config(config_path):
     try:
         import yaml
     except ImportError:
-        print("PyYAML is required: pip install pyyaml", file=sys.stderr)
+        print("PyYAML is required: pip install \"feax[distributed]\"", file=sys.stderr)
         sys.exit(1)
 
     with open(config_path) as f:
