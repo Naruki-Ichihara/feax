@@ -43,6 +43,9 @@ Usage::
     dc = slab.merge_cells(part, out["dc"])         # d(compliance)/d(design), band cells
     out["c"], out["iterations"], out["residual"]
 
+    c = slab.compliance(part, b)                   # rho_band -> compliance, a JAX function
+    jax.grad(c)(rho_band)                          # the adjoint sensitivity, through jax.grad
+
 On one machine without several GPUs, emulate the devices on the CPU::
 
     JAX_PLATFORMS=cpu XLA_FLAGS=--xla_force_host_platform_device_count=8 python ...
@@ -453,3 +456,35 @@ class SlabCMG:
                         residual=float(out["residual"][0]))
 
         return solve
+
+    def compliance(self, part, b):
+        """The compliance ``b^T u(rho)`` as a JAX function of the band design ``rho``
+        (``(na,)``, the cells of ``part``), solved over the devices. Its gradient is the
+        adjoint sensitivity the solve already returns (compliance is self-adjoint), wired
+        in with ``jax.custom_vjp``, so ``jax.grad`` and ``jax.value_and_grad`` work and
+        compose with the rest of a JAX program; no second solve.
+
+        ``b``: the load in the band DOF layout (``cmg.load_vector`` /
+        ``cmg.face_load_vector``)."""
+        self.create_solver(part)                                     # compiles once
+        sharding = jax.sharding.NamedSharding(self.mesh, PartitionSpec(_AXIS))
+        S_dev = jax.tree_util.tree_map(lambda a: jax.device_put(_host(a), sharding), part["S"])
+        b_dev = jax.device_put(_host(self.split_nodes(part, b)), sharding)
+
+        def run(rho):
+            rho_s = jax.device_put(self.split_cells_dev(part, rho), sharding)
+            return self._jit(S_dev, rho_s, b_dev)
+
+        @jax.custom_vjp
+        def c(rho):
+            return run(rho)["c"][0]
+
+        def fwd(rho):
+            out = run(rho)
+            return out["c"][0], self.merge_cells_dev(part, out["dc"])
+
+        def bwd(dc, g):
+            return (g * dc,)
+
+        c.defvjp(fwd, bwd)
+        return c

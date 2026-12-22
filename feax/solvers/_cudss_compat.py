@@ -46,11 +46,28 @@ from spineax.cudss.solver import (
 )
 
 
+def _analyze_on(csr_values, csr_offsets, csr_columns, *, device_id, mtype_id, mview_id, devices):
+    """``analyze``, in cuDSS multi-GPU (MG) mode when ``devices`` is given."""
+    if devices is None:
+        return _analyze(csr_values, csr_offsets, csr_columns,
+                        mtype_id=mtype_id, mview_id=mview_id, device_id=device_id)
+    try:
+        return _analyze(csr_values, csr_offsets, csr_columns, mtype_id=mtype_id,
+                        mview_id=mview_id, device_id=device_id, devices=tuple(devices))
+    except TypeError as e:
+        if "devices" not in str(e):
+            raise
+        raise RuntimeError(
+            "CUDSSOptions(devices=...) needs a spineax build with cuDSS multi-GPU (MG) "
+            "mode; the installed spineax has no `devices` argument") from e
+
+
 def factorize(csr_values, csr_offsets, csr_columns, *,
-              device_id: int = 0, mtype_id=1, mview_id=1):
-    """Analyze + numerically factorize a CSR matrix, returning a solve-ready token."""
-    token = _analyze(csr_values, csr_offsets, csr_columns,
-                     mtype_id=mtype_id, mview_id=mview_id, device_id=device_id)
+              device_id: int = 0, mtype_id=1, mview_id=1, devices=None):
+    """Analyze + numerically factorize a CSR matrix, returning a solve-ready token.
+    ``devices``: GPU ordinals for cuDSS multi-GPU (MG) mode, or None."""
+    token = _analyze_on(csr_values, csr_offsets, csr_columns, device_id=device_id,
+                        mtype_id=mtype_id, mview_id=mview_id, devices=devices)
     return _numeric_factorize(token, csr_values)
 
 
@@ -86,10 +103,11 @@ class CuDSSSolver(eqx.Module):
     device_id: int = eqx.field(static=True)
     mtype_id: int = eqx.field(static=True)
     mview_id: int = eqx.field(static=True)
+    devices: tuple = eqx.field(static=True, default=None)
 
     def __call__(self, b, csr_values):
-        token = _analyze(csr_values, self.csr_offsets, self.csr_columns,
-                         mtype_id=self.mtype_id, mview_id=self.mview_id,
-                         device_id=self.device_id)
+        token = _analyze_on(csr_values, self.csr_offsets, self.csr_columns,
+                            mtype_id=self.mtype_id, mview_id=self.mview_id,
+                            device_id=self.device_id, devices=self.devices)
         token = _numeric_factorize(token, csr_values)
         return _solve(token, b), token

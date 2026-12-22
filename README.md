@@ -53,7 +53,8 @@ FEAX are built on.
 - **Scale.** `fe.vmap` batches a solver over loads (one factorization, many right-hand
   sides) or over designs (a block-diagonal solve preconditioned by one shared
   factorization); narrow-band solves on implicit structured grids keep giga-cell
-  domains at O(band) memory; multi-node runs go through `feax.distributed`.
+  domains at O(band) memory; one system splits over several GPUs, by cuDSS's multi-GPU
+  mode (`CUDSSOptions(devices=...)`) or by slabs of the structured-grid multigrid.
 - **Toolkits.** `gene` for topology optimization (an NLopt MMA driver with constraints
   and Heaviside continuation, density and Helmholtz filters, geometric length-scale
   constraints, adaptive remeshing), `flat` for periodic unit cells and computational

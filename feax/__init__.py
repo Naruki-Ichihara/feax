@@ -247,7 +247,6 @@ from .solvers.options import (
     resolve_iterative_solver,
 )
 from .utils import zero_like_initial_guess, XDMFWriter
-from . import distributed
 
 
 def __getattr__(name):

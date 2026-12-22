@@ -9,7 +9,7 @@ CUDA-specific options.
 import logging
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Callable, Optional, Union
+from typing import Callable, Optional, Tuple, Union
 from ..problem import MatrixView
 
 import jax
@@ -301,7 +301,19 @@ class CUDSSOptions:
         - UPPER: Upper triangular portion only
         - LOWER: Lower triangular portion only
     device_id : int, default 0
-        CUDA device ID to use
+        CUDA device ID to use. With ``devices``, the device that holds the
+        matrix and the right-hand sides; it must be one of ``devices`` (the
+        first of them is taken when it is not).
+    devices : tuple of int, optional
+        GPU ordinals for cuDSS multi-GPU (MG) mode, e.g. ``(0, 1, 2, 3)``: one
+        process factorizes and solves the system across these GPUs, so a mesh
+        whose factors do not fit on one GPU still solves directly, on any mesh
+        feax assembles (unstructured TET/HEX included). The adjoint reuses the
+        same path, so ``jax.grad`` through the solve runs across the GPUs too.
+        ``None`` (default) is the ordinary single-GPU path; a one-device tuple
+        runs MG mode on that one GPU. Needs a spineax build with MG mode;
+        MG phases are synchronous, and cuDSS's "btf_colamd" / "colamd"
+        reorderings are unavailable there.
 
     Examples
     --------
@@ -334,9 +346,19 @@ class CUDSSOptions:
     matrix_type: Union[CUDSSMatrixType, str, int] = CUDSSMatrixType.SYMMETRIC
     matrix_view: Union[CUDSSMatrixView, str, int] = CUDSSMatrixView.FULL
     device_id: int = 0
+    devices: Optional[Tuple[int, ...]] = None
 
     def __post_init__(self):
         """Validate and convert matrix_type and matrix_view to enums if needed."""
+        if self.devices is not None:
+            devs = tuple(int(d) for d in self.devices)
+            if not devs:
+                raise ValueError("CUDSSOptions.devices: give at least one GPU ordinal, or None")
+            if len(set(devs)) != len(devs):
+                raise ValueError(f"CUDSSOptions.devices: repeated GPU ordinals in {devs}")
+            object.__setattr__(self, 'devices', devs)
+            if int(self.device_id) not in devs:
+                object.__setattr__(self, 'device_id', devs[0])
         # Convert matrix_type to enum if string or int
         if isinstance(self.matrix_type, str):
             try:
@@ -715,6 +737,7 @@ def resolve_direct_solver(
             matrix_type=cudss_mtype,
             matrix_view=cudss_mview,
             device_id=options.cudss_options.device_id,
+            devices=options.cudss_options.devices,
         )
         resolved = replace(
             options,

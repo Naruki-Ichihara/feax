@@ -28,11 +28,11 @@ COPY . /workspace
 WORKDIR /workspace
 
 # Install feax's dependencies from pyproject.toml: the core plus the extras
-# this image provides (cuda13, sksparse, amg, asd, mesh, io, gene, distributed;
+# this image provides (cuda13, sksparse, amg, asd, mesh, io, gene;
 # gmsh comes from apt above). asdex declares jax>=0.11.0, which an NVCR
 # pre-release build (e.g. 0.11.0.devYYYYMMDD) does not satisfy under PEP 440, so
 # it is installed with --no-deps and its remaining dependency, numba, by hand.
-RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb'))['project']; deps = p['dependencies'] + [d for e in ('cuda13', 'sksparse', 'amg', 'asd', 'mesh', 'io', 'gene', 'distributed') for d in p['optional-dependencies'][e]]; print('\n'.join(d for d in deps if not d.startswith('asdex')))" \
+RUN python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb'))['project']; deps = p['dependencies'] + [d for e in ('cuda13', 'sksparse', 'amg', 'asd', 'mesh', 'io', 'gene') for d in p['optional-dependencies'][e]]; print('\n'.join(d for d in deps if not d.startswith('asdex')))" \
         > /tmp/feax-requirements.txt && \
     pip install -r /tmp/feax-requirements.txt && \
     pip install --no-deps asdex && \

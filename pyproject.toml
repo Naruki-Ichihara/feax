@@ -111,10 +111,6 @@ gene = [
     "nlopt",
     "optax",
 ]
-# feax.distributed reads its cluster description from a YAML file.
-distributed = [
-    "pyyaml",
-]
 # -- Bundles ---------------------------------------------------------------
 # Every extra that installs from wheels on any machine: no CUDA libraries, no
 # SuiteSparse build. Add cuda13 / sksparse yourself when the machine has them.
@@ -130,7 +126,6 @@ all = [
     "matplotlib",
     "nlopt",
     "optax",
-    "pyyaml",
 ]
 dev = [
     "pytest",
