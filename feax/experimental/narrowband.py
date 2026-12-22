@@ -436,10 +436,11 @@ def create_sensitivity_filter_dense(grid, rmin: float):
     """Device-side form of :func:`create_sensitivity_filter`: the same cone-weighted
     sensitivity filter, computed on the full grid with shifted sums in JAX.
 
-    Returns a jitted ``filt(rho, dc, active) -> dc_filtered``; the three arguments and
+    Returns ``filt(rho, dc, active) -> dc_filtered`` (jitted inside); the three arguments and
     the result are ``(nx, ny, nz)`` arrays on the device, ``dc`` zero outside the band
     and ``active`` the band mask. Inside the band the values equal those of the
-    host filter; outside it the result is zero. It costs a few full-grid arrays of
+    host filter; outside it the result is zero. The arrays may be float32 (the result
+    then is too). It costs a few full-grid arrays of
     memory but no host transfer, so it suits a loop that keeps the design on the
     device.
     """
@@ -460,11 +461,19 @@ def create_sensitivity_filter_dense(grid, rmin: float):
             out = out + w * ap[r + di:r + di + nx, r + dj:r + dj + ny, r + dk:r + dk + nz]
         return out
 
+    cone_j = jax.jit(cone)
+    weights = {}                                    # dtype -> cone(1), the same for every call
+
     @jax.jit
-    def filt(rho, dc, active):
-        Hs = cone(jnp.ones_like(rho))
+    def core(rho, dc, active, Hs):
         num = cone(rho * dc)
         return jnp.where(active, num / (Hs * jnp.maximum(1e-3, rho) + 1e-30), 0.0)
+
+    def filt(rho, dc, active):
+        key = jnp.dtype(rho.dtype).name
+        if key not in weights:
+            weights[key] = cone_j(jnp.ones((nx, ny, nz), rho.dtype))
+        return core(rho, dc, active, weights[key])
 
     return filt
 

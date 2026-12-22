@@ -197,20 +197,46 @@ class StructuredGrid:
 
     def dilate_cells(self, cell_ids, margin=1):
         """Cell ids dilated by ``margin`` in the grid (box neighbourhood), clipped
-        to bounds. Pure arithmetic on the implicit grid — O(n·(2m+1)^3)."""
-        if margin <= 0:
-            return onp.unique(onp.asarray(cell_ids, onp.int64))
-        cx, cy, cz = self.cell_ijk(cell_ids)
-        pieces = []
-        for dx in range(-margin, margin + 1):
-            for dy in range(-margin, margin + 1):
-                for dz in range(-margin, margin + 1):
-                    jx, jy, jz = cx + dx, cy + dy, cz + dz
-                    m = ((jx >= 0) & (jx < self.nx) & (jy >= 0) & (jy < self.ny)
-                         & (jz >= 0) & (jz < self.nz))
-                    pieces.append((jx[m] * self.ny + jy[m]) * self.nz + jz[m])
-        return onp.unique(onp.concatenate(pieces))
+        to bounds; sorted and unique.
 
+        Two ways, the cheaper one is taken: shifting every id by each of the
+        ``(2m+1)^3`` offsets, O(n·(2m+1)^3), for few cells or a small margin; or a
+        boolean mask over the bounding box of the ids (grown by the margin),
+        dilated one axis at a time with a running sum, O(box) whatever the margin.
+        A thick shell (large margin) around a fine surface takes the second."""
+        e = onp.unique(onp.asarray(cell_ids, onp.int64).ravel())
+        if margin <= 0 or e.size == 0:
+            return e
+        m = int(margin)
+        cx, cy, cz = self.cell_ijk(e)
+        lo = onp.maximum([cx.min() - m, cy.min() - m, cz.min() - m], 0)
+        hi = onp.minimum([cx.max() + m + 1, cy.max() + m + 1, cz.max() + m + 1],
+                         [self.nx, self.ny, self.nz])
+        box = hi - lo
+        if e.size * (2 * m + 1) ** 3 <= 4 * int(onp.prod(box)):
+            pieces = []
+            for dx in range(-m, m + 1):
+                for dy in range(-m, m + 1):
+                    for dz in range(-m, m + 1):
+                        jx, jy, jz = cx + dx, cy + dy, cz + dz
+                        ok = ((jx >= 0) & (jx < self.nx) & (jy >= 0) & (jy < self.ny)
+                              & (jz >= 0) & (jz < self.nz))
+                        pieces.append((jx[ok] * self.ny + jy[ok]) * self.nz + jz[ok])
+            return onp.unique(onp.concatenate(pieces))
+        mask = onp.zeros(tuple(int(b) for b in box), bool)
+        mask[cx - lo[0], cy - lo[1], cz - lo[2]] = True
+        for ax in range(3):
+            # a cell is set when any cell within m along this axis is: a windowed count
+            # from the running sum, with the window clipped at the box ends
+            c = onp.cumsum(mask, axis=ax, dtype=onp.int32)
+            c = onp.concatenate([onp.zeros_like(c.take([0], axis=ax)), c], axis=ax)
+            n = mask.shape[ax]
+            i = onp.arange(n)
+            up = c.take(onp.minimum(i + m + 1, n), axis=ax)
+            down = c.take(onp.maximum(i - m, 0), axis=ax)
+            mask = (up - down) > 0
+        ix, iy, iz = onp.nonzero(mask)
+        return ((ix + lo[0]) * self.ny + (iy + lo[1])) * self.nz + (iz + lo[2])
 
 def voxelize_mesh(grid, mesh, subsamples=2):
     """Active grid cells occupied by an unstructured ``mesh`` (any element type).

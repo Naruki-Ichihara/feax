@@ -86,6 +86,14 @@ def slab_cuts(cells_x, nx, n_slabs, align, weights=None):
     return onp.array([c * align for c in cuts] + [nx], onp.int64)
 
 
+
+def _host(a):
+    """A device array as it is, anything else as a host (numpy) array. ``device_put`` of a
+    host array onto a sharding copies each shard to its own device; ``jnp.asarray`` first
+    would put the whole array on the default device, which for the slab structure of a
+    large band is most of that device's memory, and then reshard it."""
+    return a if isinstance(a, jax.Array) else onp.asarray(a)
+
 class SlabCMG:
     """``NarrowBandCMG`` over ``n_slabs`` devices (see the module docstring).
 
@@ -230,8 +238,9 @@ class SlabCMG:
 
     def put(self, x):
         """Place a ``(P, ...)`` array on the devices, one row each (a no-op for an
-        array that is already there)."""
-        return jax.device_put(jnp.asarray(x), jax.sharding.NamedSharding(self.mesh, PartitionSpec(_AXIS)))
+        array that is already there). A host array goes row by row straight to its
+        device, never whole through the first one."""
+        return jax.device_put(_host(x), jax.sharding.NamedSharding(self.mesh, PartitionSpec(_AXIS)))
 
     def split_cells_dev(self, part, x):
         """``split_cells`` for a device array (band ``(na,)`` -> ``(P, CE)``), without
@@ -428,7 +437,7 @@ class SlabCMG:
         structure is placed on the devices once here."""
         spec = PartitionSpec(_AXIS)
         sharding = jax.sharding.NamedSharding(self.mesh, spec)
-        put = lambda tree: jax.tree_util.tree_map(lambda a: jax.device_put(jnp.asarray(a), sharding), tree)
+        put = lambda tree: jax.tree_util.tree_map(lambda a: jax.device_put(_host(a), sharding), tree)
         S_dev = put(part["S"])
         if self._jit is None:
             def run(S, params, b):
