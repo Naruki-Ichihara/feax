@@ -1,0 +1,457 @@
+/* Landing page: full-viewport hero with the live beam, then revealed sections. */
+
+.page {
+  --fx-base: #f2efe9;
+  --fx-ink: #17181b;
+  --fx-muted: #5f6268;
+  --fx-card-bg: #ffffff;
+  --fx-card-border: rgba(23, 24, 27, 0.09);
+  --fx-alt-bg: #e9e5dd;
+  --fx-orange: #ff7a18;
+  --fx-orange-soft: #ff9a4d;
+  --fx-orange-ink: #a84700;
+  background: var(--fx-base);
+}
+
+:global([data-theme='dark']) .page {
+  --fx-ink: #ececee;
+  --fx-muted: #a3a6ad;
+  --fx-card-bg: #1d1f24;
+  --fx-card-border: rgba(255, 255, 255, 0.08);
+  --fx-alt-bg: #121317;
+  background: var(--ifm-background-color);
+}
+
+/* ---- Hero ---------------------------------------------------------------- */
+
+.hero {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 78% 18%, #ffffff 0%, #f2efe9 50%, #e6e2da 100%);
+  color: #17181b;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.heroShade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(42% 34% at 22% 84%, rgba(242, 239, 233, 0.6) 0%, rgba(242, 239, 233, 0.28) 55%, rgba(242, 239, 233, 0) 100%);
+}
+
+.heroInner {
+  position: relative;
+  padding: var(--ifm-navbar-height) clamp(1.5rem, 5vw, 4.5rem) 7vh;
+  max-width: none;
+  text-align: left;
+}
+
+.title {
+  margin: 0;
+  max-width: 14ch;
+  font-family: var(--fx-display-font);
+  font-size: clamp(2.4rem, 5.6vw, 5rem);
+  font-weight: 400;
+  line-height: 1.0;
+  letter-spacing: -0.015em;
+  color: #17181b;
+}
+
+.titleAccent {
+  color: var(--fx-orange);
+  font-family: var(--ifm-font-family-base);
+  font-weight: 500;
+  font-size: 0.96em;
+  letter-spacing: -0.03em;
+}
+
+.heroCaption {
+  position: absolute;
+  right: clamp(1rem, 4vw, 3.5rem);
+  bottom: 2rem;
+  pointer-events: none;
+  font-size: 0.92rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+  color: var(--fx-orange);
+  transition: color 0.8s ease;
+}
+
+.heroCaption[data-settled='1'] {
+  color: #17181b;
+}
+
+/* ---- Below the fold ----------------------------------------------------- */
+
+.statement {
+  padding: 7rem 0 2rem;
+}
+
+.statementText {
+  max-width: 24ch;
+  font-family: var(--fx-display-font);
+  font-size: clamp(1.9rem, 4vw, 3.4rem);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  color: var(--fx-ink);
+}
+
+.accent {
+  color: var(--ifm-color-primary);
+}
+
+.section {
+  padding: 2.5rem 0 4rem;
+}
+
+.sectionAlt {
+  background: var(--fx-alt-bg);
+  padding-top: 4rem;
+  padding-bottom: 4rem;
+}
+
+.narrow {
+  max-width: 920px;
+}
+
+.h2 {
+  font-family: var(--fx-display-font);
+  font-size: clamp(1.6rem, 2.6vw, 2.2rem);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  margin-bottom: 1.2rem;
+  color: var(--fx-ink);
+}
+
+.sub {
+  font-size: 1.02rem;
+  line-height: 1.65;
+  color: var(--fx-muted);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 1.6rem;
+}
+
+.links .primary {
+  background: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+  color: #ffffff;
+}
+
+.links .secondary {
+  border-color: var(--fx-card-border);
+  color: var(--fx-ink);
+  background: var(--fx-card-bg);
+}
+
+/* ---- Reveal on scroll --------------------------------------------------- */
+
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-reveal].shown {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .scrollCue span {
+    animation: none;
+  }
+}
+
+@media (max-width: 996px) {
+  .heroShade {
+    background: radial-gradient(80% 30% at 30% 86%, rgba(242, 239, 233, 0.7) 0%, rgba(242, 239, 233, 0.35) 60%, rgba(242, 239, 233, 0) 100%);
+  }
+  .heroInner {
+    padding-top: var(--ifm-navbar-height);
+    padding-bottom: 6rem;
+  }
+  .heroCaption {
+    left: 1rem;
+    right: 1rem;
+    bottom: 3.2rem;
+    text-align: center;
+    font-size: 0.84rem;
+  }
+}
+
+/* ---- Push the beam (interactive) ---------------------------------------- */
+
+.demo {
+  padding: 1rem 0 4rem;
+}
+
+/* text on the left, the model on the right, kept compact */
+.demoGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 2rem 4rem;
+  align-items: center;
+}
+
+.demoTitle {
+  font-family: var(--fx-display-font);
+  font-size: clamp(2.2rem, 4.4vw, 3.8rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  color: var(--fx-ink);
+  margin: 0 0 1.4rem;
+}
+
+.demoHint {
+  color: var(--fx-muted);
+  font-size: 1rem;
+  max-width: 42ch;
+  margin: 0 0 1.6rem;
+}
+
+.demoStage {
+  position: relative;
+  height: min(56vh, 520px);
+  min-height: 340px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.demoCanvas {
+  position: absolute;
+  inset: 0;
+}
+
+.demoCanvas canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.demoCall {
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fx-card-bg) 86%, transparent);
+  border: 1px solid var(--fx-card-border);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--fx-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.demoCall b {
+  font-weight: 600;
+  color: var(--fx-orange-ink);
+}
+
+.demoSwitch {
+  position: absolute;
+  left: 1.2rem;
+  top: 1rem;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fx-card-bg) 86%, transparent);
+  border: 1px solid var(--fx-card-border);
+  gap: 2px;
+}
+
+.demoSwitchOption {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fx-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.demoSwitchOption:hover {
+  color: var(--fx-ink);
+}
+
+.demoSwitchOption[data-on='1'] {
+  background: var(--fx-orange);
+  color: #fff;
+}
+
+.demoLive {
+  position: absolute;
+  right: 1.2rem;
+  top: 1rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fx-muted);
+  pointer-events: none;
+}
+
+.demoLive[data-live='1'] {
+  color: var(--fx-orange-ink);
+}
+
+@media (max-width: 996px) {
+  .demoGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demoStage {
+    height: 58vh;
+    min-height: 300px;
+  }
+  .demoCall {
+    font-size: 0.74rem;
+  }
+}
+
+/* ---- The page turns black while the benchmark highlights are in view --------------
+   src/components/BenchCharts sets `data-ultra` on <html>; everything that reads the page
+   tokens follows, so the neighbouring sections stay legible through the fade. */
+
+.page,
+.sectionAlt {
+  transition: background-color 0.8s ease, color 0.8s ease, border-color 0.8s ease,
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+:global(html[data-ultra]) .page {
+  --fx-base: #0b0c0e;
+  --fx-ink: #ececee;
+  --fx-muted: #a3a6ad;
+  --fx-card-bg: #16171b;
+  --fx-card-border: rgba(255, 255, 255, 0.08);
+  --fx-alt-bg: #0b0c0e;
+  background: #0b0c0e;
+}
+
+:global(html[data-ultra][data-bright]) .page {
+  --fx-base: #f7f7f5;
+  --fx-ink: #15171b;
+  --fx-muted: #5b5f68;
+  --fx-card-bg: #ffffff;
+  --fx-card-border: rgba(0, 0, 0, 0.08);
+  --fx-alt-bg: #f7f7f5;
+  background: #f7f7f5;
+}
+
+:global(html[data-ultra]) .page code {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #ececee;
+}
+
+/* Distribute: the line drawing to the left of the code, held in view while the code scrolls */
+.distGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.35fr);
+  gap: 2.5rem;
+  align-items: start;
+  max-width: 1360px;
+}
+.distArt {
+  position: sticky;
+  top: 6rem;
+}
+.distPanel {
+  background: #0b0b0c;
+  border-radius: 14px;
+  padding: 1.25rem 1rem 0.75rem;
+  aspect-ratio: 640 / 700;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 20px 50px -30px rgba(0, 0, 0, 0.5);
+}
+.distText {
+  min-width: 0;
+}
+@media (max-width: 996px) {
+  .distGrid { grid-template-columns: 1fr; gap: 1.5rem; }
+  .distArt { position: static; max-width: 520px; margin: 0 auto; width: 100%; }
+}
+
+/* Code on black: while the multi-GPU zone holds the page black, its code blocks go dark too, in
+   the page's own colours (orange keywords, blue names). The light prism theme writes its
+   colours inline, so these overrides need !important. */
+.codeZone :global(.theme-code-block) {
+  transition: background-color 0.4s ease, box-shadow 0.4s ease;
+}
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.theme-code-block) {
+  --prism-background-color: #141518 !important;
+  --prism-color: #e4e5e9 !important;
+  background-color: #141518 !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.theme-code-block pre),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.theme-code-block code) {
+  background-color: #141518 !important;
+  color: #e4e5e9 !important;
+}
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.theme-code-block [class*='codeBlockTitle']) {
+  background-color: #141518 !important;
+  color: #c9cbd1 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token-line),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.plain) { color: #e4e5e9 !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.keyword) { color: #ff8a3d !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.function),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.class-name),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.builtin) { color: #7cc4ff !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.number),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.boolean) { color: #f2c46d !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.string) { color: #9fd4a4 !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.comment) { color: #6e7382 !important; font-style: italic; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.operator),
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.token.punctuation) { color: #a3a6ad !important; }
+:global(html[data-ultra]:not([data-bright])) .codeZone :global(.clean-btn) { color: #c9cbd1; }
+
+/* "Learn more →" at the top right of a landing item */
+.learnRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+.learn {
+  font-weight: 600;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  color: var(--fx-accent, var(--ifm-color-primary));
+}
+.learn:hover {
+  color: var(--fx-ink);
+  text-decoration: none;
+}

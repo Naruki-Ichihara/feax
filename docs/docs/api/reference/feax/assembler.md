@@ -464,6 +464,74 @@ without precomputed structure: an inclusive segmented prefix sum
 written with a unique-index scatter. Deterministic, but several passes over
 the data; the assembly uses :func:`segment_sum_fanin` instead.
 
+#### csr\_row\_fanin
+
+```python
+def csr_row_fanin(indptr)
+```
+
+Widest row of a concrete CSR ``indptr`` (the static fan-in of
+:func:`csr_row_sum`), or ``None`` when ``indptr`` is a tracer.
+
+#### csr\_row\_sum
+
+```python
+def csr_row_sum(data, indptr, fanin=None)
+```
+
+Row sums of CSR-ordered ``data`` (``(nnz, ...)``) -- the reduction of a
+sparse matrix-vector product ``(values * x[indices])`` -- without atomics.
+
+The rows of a CSR matrix are sorted segments whose starts and lengths are
+``indptr`` itself, so with the static fan-in ``fanin`` (the widest row,
+:func:``0) this is ``fanin`` masked gathers
+(:func:``3; ``indptr`` may be traced). Without ``fanin``
+it falls back to the segmented scan (:func:``8).
+``FEAX_ASSEMBLY_SCATTER=atomic`` gives ``jax.ops.segment_sum``.
+
+#### csr\_matvec
+
+```python
+def csr_matvec(values, x, indptr, indices, fanin=None, *, unroll: int = 8)
+```
+
+``A x`` for CSR ``values`` (``(nnz,)``) on the pattern ``(indptr,
+indices)`` without atomics and without an ``nnz``-sized temporary.
+
+Row ``i`` is accumulated entry by entry, ``out_i += values[s_i + j] *
+x[indices[s_i + j]]`` for ``j &lt; fanin`` (the widest row,
+:func:``6), masked past the row&#x27;s end: only ``(n,)``-sized
+arrays live at once, where forming ``values * x[indices]`` first costs
+``nnz`` per vector (GBs for a batch of 3D operators). ``unroll`` entries
+are fused per loop step. Without ``fanin``, or in the ``scan`` / ``atomic``
+modes, the product is formed and reduced by :func:``1.
+
+## SegmentMap Objects
+
+```python
+class SegmentMap()
+```
+
+A fixed many-to-one map ``out[ids[k]] += w[k] * x[src[k]]`` applied
+without atomics: the entries are sorted by ``ids`` once on the host and
+reduced by :func:`segment_sum_fanin`. A pytree (arrays are leaves, the
+sizes and the fan-in static), so it can ride in a traced structure.
+
+``SegmentMap.build(ids, n_out, src=None, weight=None)``: ``src`` None means
+``x`` is already entry-ordered (``x[k]``), ``weight`` None means 1.
+``m(x)`` returns ``(n_out,) + x.shape[1:]``.
+
+#### projection\_maps
+
+```python
+def projection_maps(P)
+```
+
+``(prolong, restrict)`` :class:`SegmentMap` pair of a sparse prolongation
+``P`` (scipy sparse, BCOO or dense, ``(n_full, n_red)``): ``prolong(x) =
+P x`` and ``restrict(r) = Pᵀ r`` without atomics (a BCOO matvec is a
+scatter-add).
+
 #### split\_and\_compute\_cell
 
 ```python

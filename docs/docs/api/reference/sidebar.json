@@ -4,17 +4,15 @@
       "items": [
         {
           "items": [
-            "reference/feax/distributed/__init__"
-          ],
-          "label": "feax.distributed",
-          "type": "category"
-        },
-        {
-          "items": [
+            "reference/feax/experimental/arclength",
             "reference/feax/experimental/cadjoint_backend",
+            "reference/feax/experimental/cdm",
             "reference/feax/experimental/cmg",
+            "reference/feax/experimental/cmg_dense",
+            "reference/feax/experimental/cmg_slab",
             "reference/feax/experimental/mma",
             "reference/feax/experimental/narrowband",
+            "reference/feax/experimental/smoothed_strain",
             "reference/feax/experimental/stripe",
             "reference/feax/experimental/xfem",
             "reference/feax/experimental/xfem_crack"
@@ -77,12 +75,14 @@
             "reference/feax/solvers/amg",
             "reference/feax/solvers/batched",
             "reference/feax/solvers/common",
+            "reference/feax/solvers/continuation",
             "reference/feax/solvers/eigen",
             "reference/feax/solvers/linear",
             "reference/feax/solvers/newton",
             "reference/feax/solvers/options",
             "reference/feax/solvers/preconditioners",
             "reference/feax/solvers/reduced",
+            "reference/feax/solvers/schur",
             "reference/feax/solvers/time_solver"
           ],
           "label": "feax.solvers",

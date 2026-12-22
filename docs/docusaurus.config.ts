@@ -11,8 +11,24 @@ const config: Config = {
   tagline: 'A simulation node in your JAX workflow',
   favicon: 'img/favicon.svg',
 
-  // Custom head tags for multiple favicon formats
+  // Custom head tags: favicon formats and the site fonts (Marcellus for
+  // display headlines, Google Sans Flex for text and UI).
   headTags: [
+    {
+      tagName: 'link',
+      attributes: {rel: 'preconnect', href: 'https://fonts.googleapis.com'},
+    },
+    {
+      tagName: 'link',
+      attributes: {rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: 'anonymous'},
+    },
+    {
+      tagName: 'link',
+      attributes: {
+        rel: 'stylesheet',
+        href: 'https://fonts.googleapis.com/css2?family=Marcellus&family=Google+Sans+Flex:opsz,wght@6..144,100..1000&display=swap',
+      },
+    },
     {
       tagName: 'link',
       attributes: {
@@ -40,8 +56,10 @@ const config: Config = {
   url: 'https://naruki-ichihara.github.io',
   // Set the /<baseUrl>/ pathname under which your site is served
   // For GitHub pages deployment, it is often '/<projectName>/'
-  // Use '/' for local development, '/feax/' for production
-  baseUrl: process.env.NODE_ENV === 'development' ? '/' : '/feax/',
+  // The same path in development and production, so that assets and routes
+  // never disagree after a config reload (the dev server is at
+  // http://localhost:3000/feax/ and redirects the root there).
+  baseUrl: '/feax/',
 
   // GitHub pages deployment config.
   // If you aren't using GitHub pages, you don't need these.
@@ -135,7 +153,7 @@ const config: Config = {
           items: [
             {
               label: 'Documentation',
-              to: '/',
+              to: '/intro',
             },
           ],
         },

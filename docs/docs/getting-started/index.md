@@ -81,8 +81,9 @@ New to FEAX? The [Overview](./overview.md) page summarizes the core workflow —
 ## Installation
 
 ```bash
-pip install feax[cuda13]
-pip install --no-build-isolation git+https://github.com/johnviljoen/spineax.git
+pip install -U jax            # or "jax[cuda13]" for an NVIDIA GPU
+pip install feax              # the core: numpy, scipy, fenics-basix
+pip install "feax[amg,mesh,io]"   # extras as you need them; "feax[all]" takes every wheel-only one
 ```
 
 See the [Installation](./installation.md) page for detailed installation instructions.

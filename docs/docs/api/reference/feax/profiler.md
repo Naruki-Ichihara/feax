@@ -219,7 +219,7 @@ Attributes
 def convergence_plot(ax=None)
 ```
 
-Plot residual convergence history (requires matplotlib).
+Plot residual convergence history (requires matplotlib, ``io`` extra).
 
 #### profile\_solver
 

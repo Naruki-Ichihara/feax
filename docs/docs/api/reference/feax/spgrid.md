@@ -157,7 +157,13 @@ def dilate_cells(cell_ids, margin=1)
 ```
 
 Cell ids dilated by ``margin`` in the grid (box neighbourhood), clipped
-to bounds. Pure arithmetic on the implicit grid — O(n·(2m+1)^3).
+to bounds; sorted and unique.
+
+Two ways, the cheaper one is taken: shifting every id by each of the
+``(2m+1)^3`` offsets, O(n·(2m+1)^3), for few cells or a small margin; or a
+boolean mask over the bounding box of the ids (grown by the margin),
+dilated one axis at a time with a running sum, O(box) whatever the margin.
+A thick shell (large margin) around a fine surface takes the second.
 
 #### voxelize\_mesh
 

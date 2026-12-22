@@ -39,10 +39,12 @@ def factorize(csr_values,
               *,
               device_id: int = 0,
               mtype_id=1,
-              mview_id=1)
+              mview_id=1,
+              devices=None)
 ```
 
 Analyze + numerically factorize a CSR matrix, returning a solve-ready token.
+``devices``: GPU ordinals for cuDSS multi-GPU (MG) mode, or None.
 
 #### refactorize
 

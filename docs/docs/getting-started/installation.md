@@ -4,7 +4,7 @@ This guide provides detailed instructions for installing FEAX and its dependenci
 
 ## JAX
 
-FEAX requires JAX (**0.11 or later**, required by `asdex`) as its core dependency. JAX provides automatic differentiation and JIT compilation capabilities. FEAX does not install JAX for you — no extra pulls it in — so install the variant matching your hardware first.
+FEAX is built on JAX, and JAX is the one dependency it does **not** install for you: the right build depends on your hardware (CPU-only, CUDA 13, or the JAX shipped inside an NVIDIA container, which a PyPI `jax` would silently replace). Install JAX first, then FEAX. FEAX is developed and tested against JAX 0.11 and later.
 
 ### CPU-only Installation
 
@@ -16,19 +16,9 @@ pip install -U jax
 
 This is sufficient for learning and small-scale problems.
 
-### NVIDIA GPU (CUDA 12)
-
-For NVIDIA GPU acceleration with CUDA 12:
-
-```bash
-pip install -U "jax[cuda12]"
-```
-
-**Requirements:** NVIDIA driver ≥525
-
 ### NVIDIA GPU (CUDA 13)
 
-For CUDA 13:
+FEAX supports CUDA 13 only. For an NVIDIA GPU:
 
 ```bash
 pip install -U "jax[cuda13]"
@@ -46,21 +36,41 @@ Once JAX is installed, install FEAX using pip:
 pip install feax
 ```
 
-This will automatically install all required dependencies including:
+The core is deliberately small. It installs only:
 - `numpy`, `scipy` - Numerical computing
-- `pandas` - Data handling
 - `fenics-basix` - Finite element basis functions
-- `tetgen` - Tetrahedralization behind `sphere_mesh` / `cylinder_mesh`
-- `pyvista` - Mesh I/O and visualization
-- `scikit-image` - Marching cubes for density / SDF surface extraction
-- `matplotlib` - Plotting
-- `equinox`, `optax` - Pytree utilities and optimizers
-- `asdex` - Sparse automatic differentiation (`feax.asd`)
 
-Gmsh is **not** a required dependency any more. Core meshing (`box_mesh`,
-`sphere_mesh`, `cylinder_mesh`, structured grids) works without it; only the
-`feax.gene` adaptive remeshing and SDF / density → volume-mesh extraction need
-it, via the `gmsh` extra below.
+That is enough for `box_mesh`, the structured grids, every problem class, the
+Newton and Krylov solvers, the built-in direct solvers (`spsolve` on CPU) and
+the adjoint. Everything else is an extra, imported lazily: a missing extra
+fails at the call that needs it with an `ImportError` naming the extra to
+install, never at `import feax`.
+
+### Optional Extras
+
+```bash
+pip install "feax[amg,mesh,io]"      # pick what you need
+pip install "feax[all]"              # every extra that installs from wheels everywhere
+```
+
+| Extra | Contents | Enables |
+|---|---|---|
+| `.[asd]` | `asdex` (pulls in `numba`) | `feax.asd` sparse automatic differentiation: reduced / periodic solvers with a preconditioner, assembled extra residuals, `feax.flat`, `feax.experimental.smoothed_strain` |
+| `.[amg]` | `amjax` + `pyamg` | Algebraic multigrid preconditioner (`fe.amg` / `fe.AMGOptions`) |
+| `.[sksparse]` | `scikit-sparse` | Host-side CHOLMOD / UMFPACK direct solvers (needs SuiteSparse, see below) |
+| `.[matfree]` | `matfree` | Matrix-free eigensolver utilities (linear buckling) |
+| `.[cuda13]` | cuDSS + cuSPARSE runtime, `equinox`, spineax build tools | cuDSS direct solver on CUDA 13 (see below) |
+| `.[mesh]` | `tetgen` + `pyvista` | `sphere_mesh` / `cylinder_mesh` (curved geometry) |
+| `.[gmsh]` | `gmsh` | `feax.gene` adaptive remeshing and SDF / density → volume-mesh extraction |
+| `.[io]` | `pyvista` + `h5py` + `matplotlib` | VTK output, `XDMFWriter`, the profiler's convergence plots |
+| `.[gene]` | `nlopt` + `optax` | `feax.gene` topology optimization: the MMA driver and the MDMM utilities |
+| `.[all]` | every extra above except `cuda13` and `sksparse` | Everything that installs from wheels on any machine |
+| `.[dev]` | pytest, black, ruff, mypy | Development and testing |
+| `.[docs]` | `pydoc-markdown` | Generating the API reference for the Docusaurus site |
+
+`cuda13` and `sksparse` are left out of `all` because they need something the
+machine may not have (a CUDA 13 driver, the SuiteSparse C library). Add them
+explicitly when it does.
 
 ### Install from Source
 
@@ -75,23 +85,8 @@ For development with editable install:
 ```bash
 git clone https://github.com/Naruki-Ichihara/feax.git
 cd feax
-pip install -e .
+pip install -e ".[all,dev]"
 ```
-
-### Optional Extras
-
-FEAX provides optional dependency groups via `pyproject.toml`:
-
-| Extra | Contents | Usage |
-|---|---|---|
-| `.[cuda12]` | cuDSS + cuBLAS + cuDNN for CUDA 12 | GPU acceleration (CUDA 12, without JAX) |
-| `.[cuda13]` | cuDSS + cuBLAS + cuDNN for CUDA 13 | GPU acceleration (CUDA 13, without JAX) |
-| `.[sksparse]` | `scikit-sparse` | CPU host-side direct solvers (`cholmod`, `umfpack`) |
-| `.[amg]` | `amjax` + `pyamg` | Algebraic multigrid preconditioner (`fe.amg` / `fe.AMGOptions`) |
-| `.[matfree]` | `matfree` | Matrix-free eigensolver utilities (linear buckling) |
-| `.[gmsh]` | `gmsh` | `feax.gene` adaptive remeshing and SDF / density → volume-mesh extraction |
-| `.[mesh]` | *(empty)* | Kept so `pip install feax[mesh]` keeps working; TetGen is a core dependency now |
-| `.[dev]` | pytest, black, ruff, mypy | Development and testing |
 
 ### scikit-sparse (Optional)
 
@@ -102,8 +97,10 @@ To enable `cholmod` / `umfpack`, install the system library first, then the extr
 ```bash
 # Debian / Ubuntu
 apt-get install -y libsuitesparse-dev
-pip install feax[sksparse]
+pip install "feax[sksparse]"
 ```
+
+### cuDSS Direct Solver (CUDA 13)
 
 For GPU use outside Docker, install JAX first, then the CUDA extra:
 
@@ -112,25 +109,25 @@ pip install -U "jax[cuda13]"
 pip install "feax[cuda13]"
 ```
 
-### cuDSS Direct Solver
+The extra brings the cuDSS and cuSPARSE runtime wheels and `equinox`; cuBLAS,
+cuDNN and the CUDA runtime come with `jax[cuda13]` itself.
 
-When using the cuDSS direct solver, the `spineax` package is also required.
-Install it **after** feax and with `--no-deps`, so it does not pull in (and
-reinstall) `jax[cuda13]` / NumPy over the versions your environment already has:
+The cuDSS direct solver also needs the `spineax` package. Install it **after**
+feax and with `--no-deps`, so it does not pull in (and reinstall) `jax[cuda13]`
+/ NumPy over the versions your environment already has:
 
 ```bash
 pip install --no-deps lineax spineax
 ```
 
 `lineax` is spineax's only pure-Python dependency not already provided by
-`feax[cuda13]` (which supplies equinox, jaxtyping, and the cuDSS / cuSPARSE CUDA
-libraries). Installing spineax *without* `--no-deps` reinstalls `jax[cuda13]` and
-upgrades NumPy, which breaks any environment that must keep its existing JAX
-(e.g. Docker's NVCR base).
+`feax[cuda13]`. Installing spineax *without* `--no-deps` reinstalls `jax[cuda13]`
+and upgrades NumPy, which breaks any environment that must keep its existing
+JAX (e.g. Docker's NVCR base).
 
 > **Note:** The official PyPI release ships an **x86_64-only** wheel. On other
 > architectures (e.g. `aarch64` / GB10), build from source instead (still
-> `--no-deps`):
+> `--no-deps`; the build tools are part of `feax[cuda13]`):
 >
 > ```bash
 > pip install --no-deps lineax
@@ -247,11 +244,11 @@ print(f"JAX devices: {jax.devices()}")
 print(f"JAX 64-bit enabled: {jax.config.jax_enable_x64}")
 ```
 
-Expected output:
+Expected output (versions will differ):
 ```
-JAX version: 0.4.x
-FEAX version: 0.6.1
-JAX devices: [CpuDevice(id=0)] or [GpuDevice(id=0)]
+JAX version: 0.11.x
+FEAX version: 1.0.1
+JAX devices: [CpuDevice(id=0)] or [CudaDevice(id=0)]
 JAX 64-bit enabled: True
 ```
 

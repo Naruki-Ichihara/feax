@@ -81,13 +81,13 @@ Parameters
 - **adjoint_solver_options** (*AbstractSolverOptions, optional*): Options for the adjoint solve in the backward pass. Defaults to same as ``solver_options``.
 - **newton_options** (*NewtonOptions, optional*): Newton-specific nonlinear controls (tolerances and line search). Only used for the nonlinear path (``linear=False``).
 - **linear** (*bool, default False*): Selects the solve path:
-- **projection** (*BCOO matrix, optional*): Prolongation (projection) matrix of a reduced solve, e.g. periodic boundary conditions: the system is solved for the reduced DOFs of ``PᵀJP``.
+- **projection** (*BCOO matrix, optional*): Prolongation (projection) matrix of a reduced solve, e.g. periodic boundary conditions: the system is solved for the reduced DOFs of ``PᵀJP``. A reduced solver does one linear solve at the initial guess, whatever ``linear`` is, unless ``newton_options`` is given: then it iterates Newton steps in the reduced space to convergence (pass ``linear=False``, the default).
 - **traced_params** (*TracedParams, optional*): Sample internal variables for auto solver selection and cuDSS pre-warming. Required when ``solver=&quot;auto&quot;`` or cuDSS is used.
 - **extra_residual_fn** (*callable, optional*): Additional residual contribution: ``extra_residual_fn(sol_flat) -&gt; residual_flat``. Requires the nonlinear path (``linear=False``). Two treatments:
 - **symmetric_elimination** (*bool, default True*): Controls how Dirichlet BCs are applied to the Jacobian matrix.
-- **traced_structure** (*TracedStructure, optional*): A :class:``2 for this problem. When given, every sample assembly done at solver-construction time is routed through the TracedStructure path instead of the no-TracedStructure path, namely:
-- **return_solution** (*bool, default True*): The solver returns a :class:``9 (the default): ``sol.field(i)`` replaces ``problem.unflatten_fn_sol_list(sol)[i]``, ``sol.node_var(component=)`` bridges into the next solve&#x27;s ``TracedParams`` (or pass the Solution directly as a volume var), and array/arithmetic protocols keep it usable wherever a flat vector is expected (``jnp.dot``, ``sol - ref``, ``band.scatter_sol``, or as the next call&#x27;s ``initial_guess``). Pass ``False`` for the raw flat DOF vector.
-- **preconditioner** (*callable, optional*): The preconditioner of a Krylov forward solve, as one callable ``preconditioner(op) -&gt; M`` that is called inside each solve with that solve&#x27;s operator (a :class:``10: matvec, and the assembled values / diagonal on demand) and returns ``M(r) -&gt; z``. Built-ins: :func:``13 (diagonal of the current operator) and :func:``14 (a smoothed-aggregation hierarchy built from a sample operator); a fixed ``M`` is ``lambda op: M``. An error with a direct solver. It can be overridden per call, ``solver(tp, u0, preconditioner=P)``, which is how a pytree preconditioner (:class:``21) becomes a traced argument of a jitted solve instead of a closure constant. With the Newton solver, an AMG preconditioner whose ``rebuild_every`` is not 0 runs a host loop that rebuilds the hierarchy from the current tangent.
+- **traced_structure** (*TracedStructure, optional*): A :class:``8 for this problem. When given, every sample assembly done at solver-construction time is routed through the TracedStructure path instead of the no-TracedStructure path, namely:
+- **return_solution** (*bool, default True*): The solver returns a :class:``5 (the default): ``sol.field(i)`` replaces ``problem.unflatten_fn_sol_list(sol)[i]``, ``sol.node_var(component=)`` bridges into the next solve&#x27;s ``TracedParams`` (or pass the Solution directly as a volume var), and array/arithmetic protocols keep it usable wherever a flat vector is expected (``jnp.dot``, ``sol - ref``, ``band.scatter_sol``, or as the next call&#x27;s ``initial_guess``). Pass ``False`` for the raw flat DOF vector.
+- **preconditioner** (*callable, optional*): The preconditioner of a Krylov forward solve, as one callable ``preconditioner(op) -&gt; M`` that is called inside each solve with that solve&#x27;s operator (a :class:``16: matvec, and the assembled values / diagonal on demand) and returns ``M(r) -&gt; z``. Built-ins: :func:``19 (diagonal of the current operator) and :func:``20 (a smoothed-aggregation hierarchy built from a sample operator); a fixed ``M`` is ``lambda op: M``. An error with a direct solver. It can be overridden per call, ``solver(tp, u0, preconditioner=P)``, which is how a pytree preconditioner (:class:``27) becomes a traced argument of a jitted solve instead of a closure constant. With the Newton solver, an AMG preconditioner whose ``rebuild_every`` is not 0 runs a host loop that rebuilds the hierarchy from the current tangent.
 - **adjoint_preconditioner** (*callable, optional*): The same for the adjoint (backward-pass) solve. Defaults to ``preconditioner`` when the adjoint solve is Krylov.
 
 
@@ -101,10 +101,10 @@ callable
         ``solver(traced_params, initial_guess, bc=None, traced_structure=None) -&gt; solution``
 
     The optional ``bc`` parameter accepts a
-    :class:``38 whose ``bc_rows`` match the
+    :class:``44 whose ``bc_rows`` match the
     original BC but ``bc_vals`` may differ.  This avoids rebuilding
     the solver when only prescribed values change (e.g. incremental
-    loading).  Use :meth:``43 for convenience.
+    loading).  Use :meth:``49 for convenience.
 
     Pass ``traced_structure=ts`` to run the solve on the TracedStructure
     path (required if the host slot maps were released — the default of

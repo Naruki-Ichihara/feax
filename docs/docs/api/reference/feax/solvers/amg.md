@@ -17,13 +17,30 @@ Why this shape:
   ``smoothed_aggregation_solver(A, B=...)`` takes it as a first-class argument;
   we generate the rigid body modes from the mesh node coordinates.
 - AMJax&#x27;s JAX-side V-cycle implements only a Jacobi smoother, and *undamped*
-  Jacobi diverges on elasticity, so we use a damped Jacobi smoother by default.
+  Jacobi diverges on elasticity, so the smoother is damped Jacobi with the
+  factor scaled by the spectral radius of ``D⁻¹A`` on each level.
+- The level matrices are stored in ELL layout (:class:``0): the cycle
+  only multiplies with them, and a gather + row sum is several times faster on
+  a GPU than AMJax&#x27;s BCOO product.
 - The hierarchy is fixed (built from a sample matrix); the outer Krylov applies
   the current operator matrix-free and uses this AMG cycle as the preconditioner.
   An outer Krylov (gmres/cg/bicgstab) makes the fixed-hierarchy preconditioner
   robust to the operator changing between solves (Newton / parameter sweeps).
 
 Requires the optional ``feax[amg]`` dependency (``amjax`` + ``pyamg``).
+
+## ELLMatrix Objects
+
+```python
+@jax.tree_util.register_pytree_node_class
+class ELLMatrix()
+```
+
+A sparse matrix in ELL layout (fixed row width), for the cycle&#x27;s products.
+
+``A @ x`` is one gather and a row sum, several times faster on a GPU than the
+scatter-add of a COO product. Rows shorter than the width are padded with
+zero entries pointing at column 0.
 
 #### rigid\_body\_modes
 

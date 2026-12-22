@@ -1,0 +1,843 @@
+/* The section the page turns black for (see `data-ultra` in src/pages/index.module.css and
+   src/css/custom.css). Its colours are fixed, whatever the site theme: validated with the
+   dataviz palette checker against #0b0c0e. accent = feax; accent2 = the second feax step
+   (2 GPUs); context = every other code. Text never wears a series colour. */
+.root {
+  --bc-surface: #0b0c0e;
+  --bc-accent: #f07420;
+  --bc-accent2: #9a501c;
+  --bc-context: #6f727b;
+  /* ink follows the page, which turns light-on-black with the switch, so the section
+     reads before the fade too */
+  --bc-ink: var(--fx-ink, #ececee);
+  --bc-muted: var(--fx-muted, #a3a6ad);
+  --bc-grid: color-mix(in srgb, var(--bc-ink) 8%, transparent);
+  --bc-axis: color-mix(in srgb, var(--bc-ink) 32%, transparent);
+  --bc-border: color-mix(in srgb, var(--bc-ink) 14%, transparent);
+  padding: 9rem 0 6rem;
+  color: var(--bc-ink);
+  overflow-x: clip;
+}
+
+.block {
+  margin-bottom: 7rem;
+}
+
+.headRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+}
+
+/* the Design headline: the Ultra headline's type, a step smaller */
+.ultra.giga {
+  font-size: clamp(2.4rem, 6.4vw, 5.6rem);
+  text-align: right;
+  margin: 0 0 3.5rem;
+}
+
+.blockCenter > .blockHead,
+.blockCenter > .lead {
+  text-align: center;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.block:last-of-type {
+  margin-bottom: 4rem;
+}
+
+.ultra {
+  font-family: var(--fx-display-font);
+  font-size: clamp(3.6rem, 11vw, 9.5rem);
+  font-weight: 400;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  color: var(--bc-ink);
+  margin: 0 0 1.2rem;
+}
+
+/* the headline over the light streaks: full-bleed, centred */
+.ultraHero {
+  position: relative;
+  min-height: min(82vh, 820px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin: -4rem 0 6rem;
+}
+
+.ultraHero .ultra {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  text-shadow: 0 0 40px rgba(11, 12, 14, 0.55);
+}
+
+.warp {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 100vw;
+  height: 100%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  -webkit-mask-image: radial-gradient(ellipse 92% 58% at 50% 50%, #000 40%, transparent 100%);
+  mask-image: radial-gradient(ellipse 92% 58% at 50% 50%, #000 40%, transparent 100%);
+}
+
+/* only on the black page: additive light on the light page would wash out */
+:global(html[data-ultra]) .warp {
+  opacity: 1;
+}
+
+.blockHead {
+  font-family: var(--fx-display-font);
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--bc-accent);
+  margin: 0 0 0.6rem;
+}
+
+.ultra em {
+  font-style: normal;
+  color: var(--bc-accent);
+}
+
+.lead {
+  max-width: 48ch;
+  font-size: clamp(1.1rem, 1.6vw, 1.35rem);
+  line-height: 1.5;
+  color: var(--bc-muted);
+  margin: 0 0 3rem;
+}
+
+/* credits (Mosaic) in the lead and the footer: plain ink, underlined */
+.lead a,
+.foot a:not(.learn) {
+  color: var(--bc-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--bc-ink) 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+.lead a:hover,
+.foot a:not(.learn):hover {
+  color: var(--bc-accent);
+  text-decoration-color: currentColor;
+}
+
+/* ---- stat figures ---- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 2rem;
+  margin-bottom: 3.5rem;
+}
+
+.tile {
+  border-top: 1px solid var(--bc-border);
+  padding-top: 1rem;
+}
+
+.tileValue {
+  font-size: clamp(2.6rem, 5vw, 4rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--bc-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tileLabel {
+  margin-top: 0.6rem;
+  font-size: 1rem;
+  color: var(--bc-ink);
+}
+
+.tileNote {
+  margin-top: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--bc-muted);
+}
+
+/* ---- charts ---- */
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 3rem;
+}
+
+.card {
+  position: relative;
+}
+
+.chartTitle {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--bc-ink);
+  margin: 0;
+}
+
+.chartSub {
+  font-size: 0.85rem;
+  color: var(--bc-muted);
+  margin: 0.15rem 0 0.6rem;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.svg:focus-visible {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.svg text {
+  font-family: var(--ifm-font-family-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.tick {
+  font-size: 12px;
+  fill: var(--bc-muted);
+}
+
+.axisTitle {
+  font-size: 12.5px;
+  fill: var(--bc-muted);
+}
+
+.endLabel {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--bc-ink);
+}
+
+.endLabelContext {
+  font-size: 13px;
+  fill: var(--bc-muted);
+}
+
+.refLabel {
+  font-size: 12px;
+  fill: var(--bc-muted);
+}
+
+/* ---- tooltip ---- */
+
+.tip {
+  position: absolute;
+  pointer-events: none;
+  min-width: 11rem;
+  background: #16171b;
+  border: 1px solid var(--bc-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.82rem;
+  color: var(--bc-muted);
+  z-index: 2;
+}
+
+.tipHead {
+  margin-bottom: 0.25rem;
+}
+
+.tipRow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  line-height: 1.55;
+}
+
+.tipKey {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid;
+  flex: none;
+}
+
+.tipValue {
+  color: var(--bc-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 4.2rem;
+}
+
+/* ---- table view ---- */
+
+.table {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+}
+
+.table summary {
+  cursor: pointer;
+  color: var(--bc-muted);
+  width: fit-content;
+}
+
+.table table {
+  display: table;
+  width: 100%;
+  margin: 0.5rem 0 0;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+}
+
+.table th,
+.table td {
+  padding: 0.2rem 0.45rem;
+  border: none;
+  border-bottom: 1px solid var(--bc-border);
+  text-align: right;
+  color: var(--bc-ink);
+  background: transparent;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+.table tr {
+  background: transparent !important;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--bc-border);
+  font-size: 0.85rem;
+  color: var(--bc-muted);
+}
+
+.learnRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
+.learn {
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--bc-accent);
+}
+
+.learn:hover {
+  color: var(--bc-ink);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+  margin: 0 0 0.3rem;
+  font-size: 0.82rem;
+  color: var(--bc-muted);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swatch {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* The benchmarks page: the same charts on the docs theme. Colours checked with the dataviz
+   palette checker: light #d9620e / #8f3f0c on #f2efe9, dark #f07420 / #9a501c on #121317;
+   the greys are context, >= 3:1 on their surface. */
+.doc {
+  --bc-surface: var(--ifm-background-color);
+  --bc-accent: #d9620e;
+  --bc-accent2: #8f3f0c;
+  --bc-context: #7a7d86;
+  --bc-ink: var(--ifm-font-color-base);
+  --bc-muted: color-mix(in srgb, var(--ifm-font-color-base) 62%, transparent);
+  --bc-grid: color-mix(in srgb, var(--bc-ink) 8%, transparent);
+  --bc-axis: color-mix(in srgb, var(--bc-ink) 32%, transparent);
+  --bc-border: color-mix(in srgb, var(--bc-ink) 14%, transparent);
+  color: var(--bc-ink);
+  margin: 1.5rem 0 2.5rem;
+}
+
+:global([data-theme='dark']) .doc {
+  --bc-accent: #f07420;
+  --bc-accent2: #9a501c;
+  --bc-context: #767982;
+}
+
+.doc .tip {
+  background: var(--ifm-background-surface-color, var(--bc-surface));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+
+/* the landing page's charts: larger type than the docs page's */
+.root .chartTitle {
+  font-size: 1.3rem;
+}
+.root .chartSub {
+  font-size: 0.95rem;
+}
+.root .tick {
+  font-size: 14px;
+}
+.root .axisTitle {
+  font-size: 14px;
+}
+.root .endLabel,
+.root .endLabelContext {
+  font-size: 15px;
+}
+.root .legend {
+  font-size: 0.92rem;
+}
+.root .charts {
+  gap: 3.5rem;
+}
+
+/* the optimised bracket, turned with the pointer (BracketViewer) */
+.designGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr);
+  gap: 2rem 4rem;
+  align-items: center;
+  margin-bottom: 3.5rem;
+}
+
+.designGrid .tiles {
+  grid-template-columns: 1fr;
+  margin-bottom: 0;
+}
+
+/* the plot area runs under the figures on the right and under its own caption: the text
+   sits on top and lets the pointer through to the model */
+@media (min-width: 997px) {
+  .designGrid .model {
+    margin-right: -16rem;
+  }
+  .designGrid .modelStage {
+    height: min(80vh, 760px);
+  }
+  .designGrid > .tiles {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .designGrid .modelCaption {
+    position: relative;
+    z-index: 1;
+    max-width: 44rem;
+    margin-top: -7rem;
+    pointer-events: none;
+    text-shadow: 0 0 10px var(--bc-surface), 0 0 4px var(--bc-surface), 0 0 2px var(--bc-surface);
+  }
+  .designGrid .tileValue,
+  .designGrid .tileLabel,
+  .designGrid .tileNote {
+    text-shadow: 0 0 10px var(--bc-surface), 0 0 4px var(--bc-surface), 0 0 2px var(--bc-surface);
+  }
+}
+
+@media (max-width: 996px) {
+  .designGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.model {
+  margin: 0;
+}
+
+.modelStage {
+  position: relative;
+  height: min(70vh, 640px);
+  min-height: 360px;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.modelStage:active {
+  cursor: grabbing;
+}
+
+.modelStage > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+  color: var(--bc-muted);
+}
+
+.modelStage :global(.bv-switch) {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1;
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--bc-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bc-surface) 80%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.modelStage :global(.bv-switch) button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.3rem 0.9rem;
+  background: transparent;
+  color: var(--bc-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.modelStage :global(.bv-switch) button[aria-pressed='true'] {
+  background: var(--bc-accent);
+  color: #fff;
+}
+
+.modelStage :global(.bv-switch) button:hover:not([aria-pressed='true']),
+.modelStage :global(.bv-switch) button:focus-visible {
+  color: var(--bc-ink);
+}
+
+.modelStage :global(.bv-zoom) {
+  position: absolute;
+  left: 0.75rem;
+  top: 3.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  z-index: 1;
+}
+
+.modelStage :global(.bv-zoom) button {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--bc-border);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bc-surface) 80%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--bc-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.modelStage :global(.bv-zoom) button:hover,
+.modelStage :global(.bv-zoom) button:focus-visible {
+  color: var(--bc-ink);
+  border-color: currentColor;
+}
+
+.modelStage canvas {
+  display: block;
+}
+
+.modelCaption {
+  margin-top: 0.6rem;
+  line-height: 1.6;
+  font-size: 0.85rem;
+  color: var(--bc-muted);
+}
+
+/* ---- nonlinearity: the kink band, on a white panel across the window ---- */
+
+.ultra.giga.left {
+  text-align: left;
+}
+
+.nonlinear {
+  padding: 3rem 0 1rem;
+}
+
+:global(html[data-bright]) .root {
+  --bc-surface: #f7f7f5;
+}
+
+.kinkGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 2rem 3rem;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+.kinkStage {
+  position: relative;
+  height: clamp(340px, 38vw, 600px);
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.kinkStage:active {
+  cursor: grabbing;
+}
+
+.kinkStage canvas {
+  display: block;
+}
+
+.kinkStage :global(.kv-msg) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+  color: var(--bc-muted);
+}
+
+.kinkGrid :global(figure) {
+  margin: 0;
+}
+
+.kinkGrid :global(.kv-frame) {
+  position: relative;
+}
+
+.kinkGrid :global(.kv-frame) canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.kinkGrid :global(figcaption) {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--bc-muted);
+}
+
+.kinkGrid :global(.kv-cross) {
+  max-width: 360px;
+}
+
+.kinkGrid :global(.kv-row) {
+  margin-top: 2rem;
+  max-width: 360px;
+}
+
+.kinkGrid :global(.kv-curve) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--bc-muted);
+}
+
+.kinkGrid :global(.kv-curve) svg {
+  width: 100%;
+  height: auto;
+}
+
+.kinkGrid :global(.kv-axis) {
+  stroke: var(--bc-axis);
+  stroke-width: 1;
+}
+
+.kinkGrid :global(.kv-path) {
+  stroke: var(--bc-muted);
+  stroke-width: 1.5;
+}
+
+.kinkGrid :global(.kv-dot) {
+  fill: var(--bc-accent);
+  stroke: var(--bc-surface);
+  stroke-width: 2;
+}
+
+.kinkGrid :global(.kv-tick) {
+  font-size: 9px;
+  fill: var(--bc-muted);
+}
+
+.kinkGrid :global(.kv-read) {
+  font-variant-numeric: tabular-nums;
+  color: var(--bc-ink);
+}
+
+.kinkGrid :global(.kv-bar) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kinkGrid :global(.kv-bar) i {
+  display: inline-block;
+  width: 96px;
+  height: 8px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #00008f, #0000ff, #00ffff, #80ff80, #ffff00, #ff0000, #800000);
+}
+
+@media (max-width: 996px) {
+  .kinkGrid {
+    grid-template-columns: 1fr;
+  }
+  .kinkStage {
+    order: -1;
+  }
+}
+
+/* ---- flow meets structure (FlapFlow) ---- */
+
+.flowStage {
+  position: relative;
+  height: clamp(320px, 40vw, 620px);
+  margin-bottom: 2.5rem;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.flowStage:active {
+  cursor: grabbing;
+}
+
+.flowStage canvas {
+  display: block;
+}
+
+.flowStage > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+  color: var(--bc-muted);
+}
+
+.flowStage :global(.ff-legend) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--bc-muted);
+  pointer-events: none;
+}
+
+.flowStage :global(.ff-legend) div {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.flowStage :global(.ff-legend) i {
+  display: inline-block;
+  width: 72px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.flowStage :global(.ff-flow) {
+  background: linear-gradient(90deg, rgb(26 56 140), rgb(64 158 242) 60%, rgb(235 247 255));
+}
+
+.flowStage :global(.ff-flap) {
+  background: linear-gradient(90deg, #33363d, #f07420 65%, #ffe0c2);
+}
+
+.flowGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 2rem 3rem;
+  align-items: center;
+  margin-bottom: 2.5rem;
+}
+
+.flowGrid .flowStage {
+  margin-bottom: 0;
+}
+
+.flowCode :global(.theme-code-block) {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+/* the flow runs on under the code, as the bracket runs under its figures */
+@media (min-width: 997px) {
+  .flowGrid .flowStage {
+    margin-right: -12rem;
+  }
+  .flowCode {
+    position: relative;
+    z-index: 1;
+  }
+  .flowGrid {
+    margin-bottom: 0;
+  }
+  .flowCaption {
+    position: relative;
+    z-index: 1;
+    max-width: 44rem;
+    margin-top: -6rem;
+    pointer-events: none;
+    text-shadow: 0 0 10px var(--bc-surface), 0 0 4px var(--bc-surface), 0 0 2px var(--bc-surface);
+  }
+}
+
+@media (max-width: 996px) {
+  .flowGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.theme-code-block) {
+  --prism-background-color: transparent !important;
+  --prism-color: #e4e5e9 !important;
+  background-color: rgba(20, 21, 24, 0.45) !important;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.theme-code-block pre),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.theme-code-block code) {
+  background-color: transparent !important;
+  color: #e4e5e9 !important;
+}
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.theme-code-block [class*='codeBlockTitle']) {
+  background-color: transparent !important;
+  color: #c9cbd1 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token-line),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.plain) { color: #e4e5e9 !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.keyword) { color: #ff8a3d !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.function),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.class-name),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.builtin) { color: #7cc4ff !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.number),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.boolean) { color: #f2c46d !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.string) { color: #9fd4a4 !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.comment) { color: #6e7382 !important; font-style: italic; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.operator),
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.punctuation) { color: #a3a6ad !important; }
+:global(html[data-ultra]:not([data-bright])) .flowCode :global(.clean-btn) { color: #c9cbd1; }
+

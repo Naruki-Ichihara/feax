@@ -33,6 +33,21 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Examples',
+      link: {
+        type: 'doc',
+        id: 'examples/index',
+      },
+      items: [
+        'examples/load_as_argument',
+        'examples/multi_gpu_direct',
+        'examples/gigavoxel_topology_optimization',
+        'examples/fluid_structure_coupling',
+        'examples/kink_band',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Basic Tutorials',
       link: {
         type: 'doc',

@@ -8,7 +8,7 @@ Three sources, the last two optional:
 
 - RESULTS_DIR, a ``mosaic-results`` directory: feax against the other GPU codes (speed).
 - ``--mg``: the multi-GPU cuDSS runs (``elasticity.json``, ``laplace_big.json`` of
-  ``spineax_mg_bench.py``): refactorisation time on 1, 2 and 3 GPUs (scale).
+  ``spineax_mg_bench.py``): refactorisation time on 1 to 4 GPUs (scale).
 - ``--topopt``: the log of a ``ge_bracket_topopt.py`` run: grid size and time per iteration
   of its finest level (design).
 
@@ -118,7 +118,7 @@ def mg_data(d):
             rows = json.load(f)
         sizes = sorted({r["dofs"] for r in rows})
         series = []
-        for case, gpus in (("single", 1), ("mg2", 2), ("mg3", 3)):
+        for case, gpus in (("single", 1), ("mg2", 2), ("mg3", 3), ("mg4", 4)):
             by = {r["dofs"]: r for r in rows if r["case"] == case}
             if not by:
                 continue

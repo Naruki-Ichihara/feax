@@ -111,6 +111,73 @@ The matrix construction process:
 4. Results in a rectangular matrix for DoF space transformation
 5. Returns JAX BCOO sparse matrix for JAX transformations compatibility
 
+#### prolongation\_matrix\_from\_node\_pairs
+
+```python
+def prolongation_matrix_from_node_pairs(points,
+                                        master,
+                                        slave,
+                                        vec=None,
+                                        macro_strain=None)
+```
+
+Prolongation matrix of periodic node pairs, optionally with free macroscopic strains.
+
+Every pair ties a slave node to a master node. Without ``macro_strain`` the pair
+moves together, ``u(slave) = u(master)``. With it, the pair differs by a
+macroscopic strain ``E`` acting on the vector between the two nodes::
+
+u(slave) = u(master) + E . (x_slave - x_master)
+
+and the listed components of the symmetric ``E`` become unknowns of the solve:
+one extra reduced dof each, appended after the nodal ones. No load acts on them,
+so the average stress conjugate to each free component vanishes. Listing the
+in-plane components of a cell that is periodic in x and y, for instance, lets
+the cell expand sideways (uniaxial stress instead of confined compression).
+Components not listed are zero.
+
+Nodes joined by pairs form classes (a node on an edge of the cell is paired in
+two directions; chains are followed), and each class keeps the dofs of its
+lowest-numbered node. A node that appears in no pair keeps its own dofs.
+
+**Arguments**:
+
+- `points` - Node coordinates, shape (n_nodes, dim).
+- `master` - Master node of every pair, shape (n_pairs,).
+- ``0 - Slave node of every pair, shape (n_pairs,).
+- ``1 - Dofs per node. Defaults to ``dim``; ``macro_strain`` needs ``vec == dim``.
+- ``8 - Free components of the macroscopic strain as index pairs, e.g.
+  ``[(0, 0), (1, 1), (0, 1)]`` for ``Exx``, ``Eyy`` and ``Exy``. ``(i, j)``
+  and ``(j, i)`` are the same component. ``None``: plain periodicity.
+
+
+**Returns**:
+
+- ``3 - ``P`` of shape ``(n_nodes * vec, n_reduced)`` with ``u = P @ u_reduced``
+  and ``n_reduced = vec * n_classes + len(macro_strain)``. The macroscopic
+  strains are the last ``len(macro_strain)`` reduced dofs, in the order given
+  (an off-diagonal entry is the tensor component ``E_ij``, half the
+  engineering shear strain).
+
+
+**Notes**:
+
+  A free macroscopic strain leaves rigid motions that plain periodicity does
+- ``6 - pin them with Dirichlet conditions on unpaired nodes. The rotation
+  that an unsymmetric ``E`` would allow is already excluded, since ``E`` is
+  symmetric.
+
+
+**Example**:
+
+```python
+>>> # cell periodic in x and y, free to expand sideways
+>>> P = prolongation_matrix_from_node_pairs(
+...     mesh.points, master, slave, macro_strain=[(0, 0), (1, 1), (0, 1)])
+>>> solver = fe.create_solver(problem, bc, options, linear=True, projection=P)
+>>> exx, eyy, exy = ...  # read back from the jumps of u across the sides
+```
+
 #### cyclic\_prolongation\_matrix
 
 ```python

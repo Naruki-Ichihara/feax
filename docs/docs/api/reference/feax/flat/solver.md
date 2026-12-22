@@ -114,6 +114,18 @@ static CSR pattern of the reduced operator
 
 pinned reduced dofs (one per translation)
 
+#### prolong
+
+x (n_red,) -&gt; P x, without atomics (feax.assembler.SegmentMap)
+
+#### restrict
+
+r (ndof,) -&gt; Pᵀ r
+
+#### row\_fanin
+
+widest row of the reduced pattern (static)
+
 #### create\_homogenization\_solver
 
 ```python

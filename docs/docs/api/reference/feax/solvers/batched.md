@@ -67,11 +67,17 @@ converged; these flags say which ones did.
 #### batched\_spmv
 
 ```python
-def batched_spmv(values, indptr, indices)
+def batched_spmv(values, indptr, indices, fanin=None)
 ```
 
 ``spmv(V, X) -&gt; (N, n)`` for CSR values ``V`` of shape ``(N, nnz)`` (or
 ``(nnz,)``) on the pattern ``(indptr, indices)`` and vectors ``X`` ``(N, n)``.
+
+The product is :func:``4 -- no scatter-add
+with atomics (not reproducible and, on some GPU platforms, corrupted on
+the first execution of a compiled program). ``fanin`` is the widest row;
+by default it is read from a concrete ``indptr`` (a traced one falls back
+to the slower segmented scan: pass ``fanin``).
 
 #### batched\_pcg
 
@@ -86,7 +92,8 @@ def batched_pcg(values,
                 atol: float = 0.0,
                 maxiter: int = 1000,
                 x0=None,
-                spmv: Optional[Callable] = None)
+                spmv: Optional[Callable] = None,
+                fanin: Optional[int] = None)
 ```
 
 Solve ``K_i x_i = b_i`` for ``i = 1..N`` with preconditioned CG.

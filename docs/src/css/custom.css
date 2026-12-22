@@ -4,27 +4,38 @@
  * work well for content-centric websites.
  */
 
-/* FEAX brand colors — teal from logo #00a693 */
+/* FEAX palette: neutral greys with an orange accent. The light-mode orange
+   is darkened for contrast on white; the dark-mode one is the brand orange. */
 :root {
-  --ifm-color-primary: #00897b;
-  --ifm-color-primary-dark: #007a6e;
-  --ifm-color-primary-darker: #007368;
-  --ifm-color-primary-darkest: #005f56;
-  --ifm-color-primary-light: #009688;
-  --ifm-color-primary-lighter: #009d8e;
-  --ifm-color-primary-lightest: #00b3a1;
+  --ifm-font-family-base: 'Google Sans Flex', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ifm-heading-font-family: 'Google Sans Flex', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fx-display-font: 'Marcellus', 'Times New Roman', serif;
+  --ifm-color-primary: #a84700;
+  --ifm-color-primary-dark: #974000;
+  --ifm-color-primary-darker: #8f3c00;
+  --ifm-color-primary-darkest: #763200;
+  --ifm-color-primary-light: #b94e00;
+  --ifm-color-primary-lighter: #c25200;
+  --ifm-color-primary-lightest: #db5c00;
+  --ifm-background-color: #f2efe9;
+  --ifm-background-surface-color: #faf8f4;
+  --ifm-navbar-background-color: #faf8f4;
   --ifm-code-font-size: 95%;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
 }
 
 [data-theme='dark'] {
-  --ifm-color-primary: #00b3a1;
-  --ifm-color-primary-dark: #00a191;
-  --ifm-color-primary-darker: #009889;
-  --ifm-color-primary-darkest: #007d71;
-  --ifm-color-primary-light: #00c5b1;
-  --ifm-color-primary-lighter: #00ceba;
-  --ifm-color-primary-lightest: #00e8d2;
+  --ifm-color-primary: #ff7a18;
+  --ifm-color-primary-dark: #ff6a00;
+  --ifm-color-primary-darker: #f06400;
+  --ifm-color-primary-darkest: #c65200;
+  --ifm-color-primary-light: #ff8a36;
+  --ifm-color-primary-lighter: #ff9245;
+  --ifm-color-primary-lightest: #ffa866;
+  --ifm-background-color: #121317;
+  --ifm-background-surface-color: #1a1b20;
+  --ifm-navbar-background-color: #1a1b20;
+  --ifm-footer-background-color: #0c0d10;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
 }
 
@@ -191,4 +202,99 @@ article blockquote {
 .table-of-contents li:has(> a[href*="#see-also"]),
 .table-of-contents li:has(> a[href*="#references"]) {
   display: none;
+}
+
+/* Landing page: smooth in-page scrolling */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Landing page: the navbar floats over the hero. `data-landing` is set on
+   <html> while src/pages/index.tsx is mounted; `data-landing-scrolled` once
+   the hero has been scrolled past. */
+html[data-landing] .navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.35s ease, box-shadow 0.35s ease, backdrop-filter 0.35s ease;
+}
+
+html[data-landing]:not([data-landing-scrolled]) .navbar {
+  --ifm-navbar-link-color: #17181b;
+  --ifm-navbar-link-hover-color: #a84700;
+  --ifm-font-color-base: #17181b;
+  --ifm-color-emphasis-200: rgba(23, 24, 27, 0.2);
+}
+
+html[data-landing]:not([data-landing-scrolled]) .navbar__title,
+html[data-landing]:not([data-landing-scrolled]) .navbar__link,
+html[data-landing]:not([data-landing-scrolled]) .navbar__toggle,
+html[data-landing]:not([data-landing-scrolled]) .clean-btn {
+  color: #17181b;
+}
+
+html[data-landing]:not([data-landing-scrolled]) .navbar__link:hover,
+html[data-landing]:not([data-landing-scrolled]) .navbar__link--active {
+  color: #a84700;
+}
+
+html[data-landing][data-landing-scrolled] .navbar {
+  background: color-mix(in srgb, var(--ifm-navbar-background-color) 82%, transparent);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  backdrop-filter: saturate(160%) blur(14px);
+  box-shadow: 0 1px 0 var(--ifm-color-emphasis-200);
+}
+
+/* The mobile sidebar keeps the theme's own colours. */
+html[data-landing] .navbar-sidebar {
+  --ifm-navbar-link-color: var(--ifm-font-color-base);
+}
+
+/* Google Sans Flex is a variable font: let the browser pick the optical size. */
+body {
+  font-optical-sizing: auto;
+}
+
+/* The benchmark highlights turn the page black (`data-ultra`, set by
+   src/components/BenchCharts): the floating navbar follows. */
+html[data-landing] .navbar {
+  transition: background-color 0.8s ease, box-shadow 0.8s ease;
+}
+
+html[data-landing][data-ultra] .navbar {
+  --ifm-navbar-link-color: #ececee;
+  --ifm-navbar-link-hover-color: #ff8a36;
+  --ifm-font-color-base: #ececee;
+  --ifm-color-emphasis-200: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, #0b0c0e 82%, transparent);
+}
+
+html[data-landing][data-ultra] .navbar__title,
+html[data-landing][data-ultra] .navbar__link,
+html[data-landing][data-ultra] .navbar__toggle,
+html[data-landing][data-ultra] .clean-btn {
+  color: #ececee;
+}
+
+/* ... and back to light under the nonlinearity block (`data-bright`) */
+html[data-landing][data-ultra][data-bright] .navbar {
+  --ifm-navbar-link-color: #15171b;
+  --ifm-font-color-base: #15171b;
+  --ifm-color-emphasis-200: rgba(0, 0, 0, 0.08);
+  background: color-mix(in srgb, #f7f7f5 82%, transparent);
+}
+
+html[data-landing][data-ultra][data-bright] .navbar__title,
+html[data-landing][data-ultra][data-bright] .navbar__link,
+html[data-landing][data-ultra][data-bright] .navbar__toggle,
+html[data-landing][data-ultra][data-bright] .clean-btn {
+  color: #15171b;
+}
+
+html[data-landing][data-ultra] .navbar__link:hover,
+html[data-landing][data-ultra] .navbar__link--active {
+  color: #ff8a36;
 }

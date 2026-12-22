@@ -60,11 +60,12 @@ Usage
     u_nodes = space.nodal_displacement(problem, sol)
     x_q, u_q, phi_q = space.quad_fields(problem, sol)  # both sides of the interface
 
-Scope of this first version: 2D (``TRI3``, ``QUAD4``), one level set, one
-enrichment per node (``Enrichment.n_funcs == 1``; the DOF layout already
-allows more, e.g. crack-tip branch functions), bulk terms only (an interface
-cohesive law is the natural next addition: the cut segments are available from
-the same preprocessing).
+Scope: 2D (``TRI3``, ``QUAD4``) and 3D (``TET4``: cut tetrahedra are split
+into sub-tetrahedra on each side of the plane, the interface polygon into at
+most two triangles for the cohesive zone), one level set, one enrichment per
+node (``Enrichment.n_funcs == 1``; the DOF layout already allows more, e.g.
+crack-tip branch functions), a cohesive zone on the interface
+(:class:``1).  :meth:``2 is 2D only.
 
 ## Enrichment Objects
 
@@ -297,6 +298,16 @@ Attributes
 - **local** (*int (num_nodes,)*): Node of the enrichment mesh for each background node (``phantom`` where not enriched).
 - **emesh** (*Mesh*): Enrichment mesh: enriched nodes (real coordinates) + the phantom node (coordinates ``nan`` so no location-based BC ever selects it).
 
+
+#### num\_interface\_gauss
+
+```python
+@property
+def num_interface_gauss() -> int
+```
+
+Interface Gauss points per cell (2D: ``n_gauss`` on the chord; 3D: on
+the polygon, padded to two triangles).
 
 #### zero\_history
 

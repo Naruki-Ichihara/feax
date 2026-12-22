@@ -185,6 +185,7 @@ Parameters
 - **component** (*Union[int, str]*): Which component to constrain: - For scalar problems: must be 0 or &#x27;all&#x27; - For vector problems: 0=&#x27;x&#x27;, 1=&#x27;y&#x27;, 2=&#x27;z&#x27;, or &#x27;all&#x27; for all components
 - **value** (*Union[float, Callable[[np.ndarray], float]]*): The prescribed value, either: - A constant float value - A function that takes a point and returns the value at that point
 - **variable_index** (*Optional[int]*): For multi-variable problems, specifies which variable this BC applies to. If None (default), applies to all variables (backward compatible behavior). For single-variable problems, this parameter is ignored.
+- **nodes** (*array, optional*): The constrained nodes given directly, instead of ``location``: node indices, or a boolean mask over the nodes (of the variable&#x27;s mesh). For node sets known by index — a mesher&#x27;s node groups, the faces of a cut cell — where a geometric test would have to be invented.
 
 
 Examples
@@ -196,6 +197,8 @@ Examples
 ...     component=&#x27;x&#x27;,  # or component=0
 ...     value=0.0
 ... )
+>>> # The nodes of a mesher&#x27;s node set
+>>> bc2 = DirichletBCSpec(nodes=bottom_nodes, component=&#x27;z&#x27;, value=0.0)
 ```
 
 #### \_\_post\_init\_\_

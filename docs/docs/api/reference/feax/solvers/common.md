@@ -36,6 +36,55 @@ def create_direct_solve_fn(options: DirectSolverOptions,
 
 Create a direct linear solve function.
 
+#### create\_direct\_factorizer
+
+```python
+def create_direct_factorizer(options: DirectSolverOptions)
+```
+
+Host-side factorization that is kept and reused across calls.
+
+``factor(A)`` factorizes the ``CSRMatrix`` ``A`` and returns
+``solve(b)``, which reuses that factorization for any number of
+right-hand sides. Call it eagerly (outside ``jit``): it holds state.
+
+With cuDSS the symbolic analysis is done on the first call only; later
+calls re-factorize the same cuDSS entry with the new values
+(``refactorize``: same reordering, same device memory), so a sequence of
+linearizations holds one factorization, not one per call. The sparsity
+pattern must stay that of the first call; a call with a different
+pattern size releases the entry and analyzes afresh. The other backends
+have no reusable handle: ``solve(b)`` solves with ``A`` each time.
+
+#### create\_direct\_preconditioner
+
+```python
+def create_direct_preconditioner(options: DirectSolverOptions)
+```
+
+``factor(A) -&gt; M``: a direct factorization of ``A`` as a preconditioner
+that can be called inside ``jax.jit``.
+
+``M(b) ≈ A⁻¹ b`` is a pytree (a :class:`jax.tree_util.Partial` over the
+cuDSS factor token, or over ``A`` for the host backends), so it can be an
+*argument* of a jitted Krylov solve: GMRES on an exact operator,
+preconditioned by the factorization of a nearby matrix (an element-wise
+tangent, the tangent of an earlier iterate), runs as one compiled loop,
+and a new factorization does not recompile it. ``factor`` itself runs
+eagerly; as in :func:``3, cuDSS keeps one entry
+and re-factorizes it while the pattern size is unchanged.
+
+Examples
+--------
+```python
+>>> factor = create_direct_preconditioner(resolve_direct_solver(
+...     DirectSolverOptions(), MatrixProperty.SYMMETRIC, MatrixView.FULL))
+>>> @jax.jit
+... def solve(K, M, b):
+...     return jax.scipy.sparse.linalg.gmres(lambda v: K @ v, b, M=M)[0]
+>>> x = solve(K, factor(K_element), b)
+```
+
 #### create\_iterative\_solve\_fn
 
 ```python

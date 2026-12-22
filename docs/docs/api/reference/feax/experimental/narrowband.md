@@ -229,3 +229,20 @@ over the active band cells), computing
 
 with Hs_e summed over all IN-GRID neighbours (active or void).
 
+#### create\_sensitivity\_filter\_dense
+
+```python
+def create_sensitivity_filter_dense(grid, rmin: float)
+```
+
+Device-side form of :func:`create_sensitivity_filter`: the same cone-weighted
+sensitivity filter, computed on the full grid with shifted sums in JAX.
+
+Returns ``filt(rho, dc, active) -&gt; dc_filtered`` (jitted inside); the three arguments and
+the result are ``(nx, ny, nz)`` arrays on the device, ``dc`` zero outside the band
+and ``active`` the band mask. Inside the band the values equal those of the
+host filter; outside it the result is zero. The arrays may be float32 (the result
+then is too). It costs a few full-grid arrays of
+memory but no host transfer, so it suits a loop that keeps the design on the
+device.
+

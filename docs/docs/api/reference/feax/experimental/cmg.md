@@ -183,6 +183,18 @@ Constitutive interface of cmg. Everything is JAX over a leading cell axis.
 
 ``coarsen`` (average children into the parent) and ``pad`` are generic.
 
+#### matvec\_corner
+
+```python
+def matvec_corner(state, ue, corner)
+```
+
+The ``vec`` rows of :meth:`matvec` that belong to one corner per cell
+(``corner``: ``(CE,)`` local corner index) -&gt; ``(CE, vec)``. Used by the
+coloured smoother, which needs the residual on one colour only. This
+default computes the whole element product; a material overrides it when
+the rows are cheaper on their own.
+
 ## ScalarMaterial Objects
 
 ```python

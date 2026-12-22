@@ -1,16 +1,16 @@
 ---
 sidebar_position: 1
-slug: /
+slug: /intro
 title: Introduction
-hide_title: true
-hide_table_of_contents: true
 ---
 
-import HeroSection, {FeatureCards} from '@site/src/components/HeroSection';
+# Introduction
 
-<HeroSection />
-
-<FeatureCards />
+FEAX is a finite element engine written in JAX: a solve is a function that
+compiles with `jit`, differentiates by the adjoint under `grad`, and batches
+over designs and loads with `vmap`. This page walks through one complete
+example; the [Getting Started](./getting-started/index.md) section covers the
+building blocks in order.
 
 ## Quick Example
 

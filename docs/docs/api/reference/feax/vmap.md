@@ -24,6 +24,11 @@ it is, and picks the solve accordingly:
   of their mean (:func:``2), or :func:``3 without
   cuDSS. Each case reports its CG iteration count.
 
+A reduced solver (``create_solver(..., projection=P)``, ``u = u0 + P x``:
+periodic cells, rigid ties, ...) is always an lhs batch: the reduced operators
+``PᵀJP`` are formed from the assembled ``J`` on their static pattern and
+solved the same way (see :class:``2).
+
 A Newton solver is batched the same way: all cases iterate together in one
 traced loop, with one shared factorization of the mean tangent per Newton step
 and a per-case line search (a nonlinear batch is always an lhs batch).
@@ -45,12 +50,19 @@ What :func:`vmap` returns. ``kind`` is ``&quot;rhs&quot;`` or ``&quot;lhs&quot;`
 def __call__(traced_params,
              initial_guess=None,
              traced_structure=None,
-             factors=None)
+             factors=None,
+             reduced_load=None)
 ```
 
 Solve the batch. ``factors`` (from :meth:`factorize`) are the
 group factorizations to precondition with -- no mean is assembled and
 nothing is factorized; without them each call factorizes its own.
+
+``reduced_load`` (reduced solvers only), ``(N, n_reduced)``: external
+forces on the reduced dofs, added to every case&#x27;s reduced right-hand
+side -- e.g. a load on the reference node of a rigid coupling (the
+reduced dofs that ``P`` maps onto many full dofs). Same sign as a
+physical force; differentiable.
 
 #### factorize
 
@@ -146,6 +158,7 @@ Attributes
 - **diag_slots** (*``ts -&gt; (n,)``*): Slot of every diagonal entry in the CSR values (diagonal scaling, Jacobi, signatures).
 - **n_rhs** (*int*): Right-hand sides per case.
 - **cotangents** (*``(tp, X, lam, u0, ts) -&gt; tp cotangent``, optional*): ``traced_params`` cotangents from the solutions ``X`` and adjoints ``lam`` (both ``(N, n_rhs, n)``), for a spec that assembles its operators chunk by chunk inside the solve (as :func:`vmap` does for a feax solver). Default ``None``: :func:`vmap` assembles the values and right-hand sides of the whole batch *outside* the solve -- every case&#x27;s operator is held at once -- passes them in as arrays, and JAX differentiates ``values`` and ``rhs`` itself (the solve&#x27;s VJP w.r.t. them is ``-Σ_k lam_k ⊗ x_k`` on the CSR slots and ``lam``).
+- **row_fanin** (*int, optional*): The widest row of the CSR pattern: the static fan-in of the atomics-free matrix-vector product (:func:``2). Default: ``pattern.row_fanin`` if it has one, else read from ``pattern(None)`` when that is concrete; without it the product falls back to the slower segmented scan.
 
 
 ## \_Engine Objects
@@ -200,4 +213,51 @@ def operator_signature(traced_params)
 
 ``(N, n)``: log of the diagonal of every case&#x27;s operator, for
 :func:`feax.gene.similarity_order`.
+
+## ReducedStructure Objects
+
+```python
+@jax.tree_util.register_pytree_node_class
+class ReducedStructure()
+```
+
+Static structure of a reduced batch ``u = u0 + P x``: the full
+:class:`~feax.TracedStructure` (``full``, may be None), the CSR pattern of
+``PᵀJP`` (``csr_indptr``, ``csr_indices``, ``csr_diag_slots``), the map from
+the full CSR values to it (``reduce``: ``(PᵀJP)[r_slot] += weight *
+J[j_slot]``) and ``P`` both ways (``p_prolong``: ``P x``, ``p_restrict``:
+``Pᵀ r``). The three maps are :class:`~feax.TracedStructure`7\ s --
+sorted on the host and reduced by fan-in gathers, no scatter-add with
+atomics (not reproducible, and corrupted on the first run of a compiled
+program on some GPU platforms).
+
+All arrays are pytree leaves. The map is ``nnz(J)``-sized, so pass the
+structure into a jitted caller as an argument, ``batched(tp, u0,
+traced_structure=batched.structure(ts))``, rather than letting it be closed
+over (XLA would bake it into the program as a constant). A plain
+TracedStructure (or None) is accepted too and wrapped with closed-over maps.
+
+#### reduce\_values
+
+```python
+def reduce_values(j_values)
+```
+
+CSR values of ``PᵀJP`` from the full CSR values ``(nnz_J,)``.
+
+#### restrict
+
+```python
+def restrict(r)
+```
+
+``Pᵀ r`` for a full vector ``r`` (``(n_full,)``).
+
+#### prolong
+
+```python
+def prolong(x)
+```
+
+``P x`` for a reduced vector ``x`` (``(n_red,)``).
 
