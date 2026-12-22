@@ -11,16 +11,16 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 ELEVATION = 25          # Viewing angle elevation
 AZIMUTH = 75           # Viewing angle azimuth
 FACE_SEPARATION = 0.02  # Gap between faces
-# JAX-inspired color palette
+# Site palette: three greys and the brand orange (#FF7A18)
 FACE_COLORS = [
-    "#4285F4",  # Blue
-    "#9E9E9E",  # Gray
-    "#00A693",  # Teal
-    "#9C27B0"   # Purple
+    "#FF7A18",  # Orange (lower front face)
+    "#8E8E8E",  # Mid grey (narrow upper face)
+    "#B5B2AC",  # Light warm grey (large front face)
+    "#6B6B6B"   # Dark grey (back face)
 ]
 FIGURE_SIZE = (12, 12)     # Figure dimensions
 DPI = 600               # Output resolution
-FACE_ALPHA = 0.8        # Face transparency
+FACE_ALPHA = 0.96       # Face transparency
 
 def create_tetrahedron():
     """Create tetrahedron vertices."""
@@ -73,7 +73,7 @@ def generate_logo(output_file='assets/logo.svg'):
     # Explode faces for separated view
     exploded_faces = explode_faces(faces, separation=FACE_SEPARATION)
 
-    # Set up face colors with JAX-inspired palette
+    # Face colours from the site palette
     face_colors = FACE_COLORS
 
     # Create individual faces with different shading
