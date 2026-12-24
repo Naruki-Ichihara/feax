@@ -74,6 +74,7 @@ const sidebars: SidebarsConfig = {
         'advanced/adaptive_topology_optimization',
         'advanced/narrowband_topology_optimization',
         'advanced/linear_buckling',
+        'advanced/arc_length',
         'advanced/sparse_ad',
         'advanced/cohesive_fracture',
         'advanced/third_medium_contact',
