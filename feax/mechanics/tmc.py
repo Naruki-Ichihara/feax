@@ -153,7 +153,7 @@ class ThirdMediumContact(fe.Problem):
         """Additive biharmonic regularization, applied only on medium cells.
 
         Added on top of the Neo-Hookean base (``get_energy_density``):
-        E_reg = kr_coeff ∫_medium (H:::H − (1/d) L·L) dΩ
+        E_reg = (kr_coeff / 2) ∫_medium (H:::H − (1/d) L·L) dΩ  (its variation is the residual below)
         """
         dim = self.dim
         kr_coeff = self._kr_coeff

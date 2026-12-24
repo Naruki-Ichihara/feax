@@ -195,8 +195,8 @@ def gradient_refinement(rho, mesh):
     rho_e = rho[cells]  # (E, 4)
     drho_ref = rho_e[:, 1:] - rho_e[:, 0:1]  # (E, 3)
 
-    # Physical gradient: grad(rho) = inv(J)^T @ drho_ref
-    grad_rho = onp.einsum('eij,ej->ei', inv_J.transpose(0, 2, 1), drho_ref)
+    # Physical gradient: rows of J are the edges e_i, so e_i . g = drho_i, i.e. g = inv(J) @ drho_ref
+    grad_rho = onp.einsum('eij,ej->ei', inv_J, drho_ref)
     grad_mag_elem = onp.linalg.norm(grad_rho, axis=1)  # (E,)
 
     # Scatter to nodes (average of surrounding elements)

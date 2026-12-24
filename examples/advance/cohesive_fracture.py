@@ -300,7 +300,7 @@ os.makedirs(os.path.join(data_dir, 'vtk_3d'), exist_ok=True)
 
 
 def save_step(u_flat, delta_max_field, step):
-    u = u_flat.field(0)          # u_flat is a fe.Solution
+    u = u_flat.reshape(-1, 3)    # u_flat is the flat dof array (.dofs of the Solution)
     d_max_full = np.zeros(num_nodes)
     d_max_full = d_max_full.at[coh_bottom].set(delta_max_field)
     d_max_full = d_max_full.at[coh_top].set(delta_max_field)

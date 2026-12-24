@@ -2,7 +2,7 @@
 for multiple prescribed displacements in one vectorised call using jax.vmap.
 
 Problem setup:
-  - 2D plane-stress cantilever (rectangle mesh)
+  - 2D plane-strain cantilever (rectangle mesh)
   - Left face fixed (all components = 0)
   - Right face: prescribed x-displacement varies across the batch
 
@@ -45,7 +45,7 @@ bc = bc_config.create_bc(problem)
 
 ts = fe.TracedStructure.from_problem(problem)
 
-# ── Solver (iterative — pure JAX, vmappable) ───────────────────────────────
+# ── Solver (direct; vmapped over the BC values) ───────────────────────────────
 tp = fe.TracedParams(volume_vars=())
 solver = fe.create_solver(
     problem, bc,

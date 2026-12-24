@@ -82,6 +82,10 @@ class Solution:
     def dtype(self):
         return self.dofs.dtype
 
+    @property
+    def ndim(self):
+        return self.dofs.ndim
+
     def block_until_ready(self) -> "Solution":
         jax.block_until_ready(self.dofs)
         return self

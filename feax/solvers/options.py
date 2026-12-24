@@ -819,7 +819,7 @@ class KrylovSolverOptions(AbstractSolverOptions):
         Maximum number of iterations.
     restart : int, optional
         Restart parameter for GMRES. Only used when solver='gmres'.
-        If None, defaults to min(200, n) where n is the system size.
+        If None, 20 (the hybrid Newton-Krylov path of ``extra_residual_fn`` uses min(200, n), n the system size).
     x0_fn : callable, optional
         Custom function to compute initial guess: f(current_sol) -> x0.
     operator : str, default "auto"

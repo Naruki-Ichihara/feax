@@ -35,7 +35,7 @@ class FiniteElement:
         Spatial dimension of the problem (2D or 3D)
     ele_type : str, optional
         Element type identifier (default: 'HEX8')
-        Supported: 'TET4', 'TET10', 'HEX8', 'HEX20', 'HEX27', 'TRI3', 'TRI6', 'QUAD4', 'QUAD8'
+        Supported: 'TET4', 'TET10', 'HEX8', 'HEX20', 'TRI3', 'TRI6', 'QUAD4', 'QUAD8', 'QUAD9'
     gauss_order : Optional[int], optional
         Gaussian quadrature order (default: determined by element type)
     hess : bool, optional

@@ -103,8 +103,8 @@ nu_eff = C12 / (C11 + C12)
 G_eff = C44
 
 print("\nHomogenized properties:")
-print(f"  Effective Young's modulus: {C11/1e3:.2f} GPa")
-print(f"  Effective Young's modulus: {C12/1e3:.2f} GPa")
+print(f"  C11: {C11/1e3:.2f} GPa")
+print(f"  C12: {C12/1e3:.2f} GPa")
 print(f"  Effective Young's modulus: {E_eff/1e3:.2f} GPa")
 print(f"  Effective Poisson's ratio: {nu_eff:.3f}")
 print(f"  Effective shear modulus: {G_eff/1e3:.2f} GPa")

@@ -460,7 +460,7 @@ def periodic_bc_3D(
         >>> ...
         >>> pairings = periodic_bc_3D(unit_cell, vec=3)  # 3D elasticity
         >>> print(f"Total pairings: {len(pairings)}")
-        >>> # Should be: 7 corners + 12 edges + 6 faces = 25 per DoF component
+        >>> # 7 corners + 9 edges + 3 faces = 19 per DoF component
 
     Note:
         - The origin corner serves as the master for all other corners

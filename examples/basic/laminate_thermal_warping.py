@@ -35,10 +35,10 @@ twist is ~20°, past the small-rotation regime. We solve with the **von
 Kármán** moderate-rotation extension (``½ ∇w ⊗ ∇w`` membrane term) and
 use :class:`feax.ImplicitPipeline` to **load-step** the cooling: at
 each pseudo-time step the thermal load is ramped from 0 → ΔT, and
-Newton is warm-started from the previous step's solution. Many small
-load increments are essential — the cubic vK membrane term has a
-small radius of convergence for Newton when starting cold from the
-flat state, so a single shot at the full thermal load diverges. The
+Newton is warm-started from the previous step's solution. Load
+increments widen Newton's basin when the cubic vK membrane term is
+strong (a large twist); for the parameters below a single step from the
+flat state already converges to the same answer. The
 membrane stretching that develops as the plate twists "stiffens" the
 response, giving a converged finite-rotation answer below the linear
 prediction.
