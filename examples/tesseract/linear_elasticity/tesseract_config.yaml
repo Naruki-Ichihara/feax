@@ -13,9 +13,9 @@ description: >
 # meshing and output that this Tesseract never does. Site-packages come to
 # about 700 MB, 300 MB of which is jaxlib.
 #
-# For the cuDSS direct solver on a GPU, base the image on the NVCR JAX image
-# instead and follow feax's Dockerfile: pin the base image's JAX, install feax
-# with --no-deps and build spineax from source. That image is tens of GB.
+# For the cuDSS direct solver on a GPU, follow the cuda13 variant of feax's
+# docker/Dockerfile instead: install jax[cuda13] and the cuDSS wheels, then
+# build spineax from source with --no-deps.
 build_config:
   requirements:
     provider: uv-pip

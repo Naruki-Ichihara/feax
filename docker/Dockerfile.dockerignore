@@ -1,0 +1,9 @@
+# Context for docker/Dockerfile only (BuildKit reads <Dockerfile>.dockerignore):
+# send just what the image is built from.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!feax/
+!docker/smoke.py
+**/__pycache__

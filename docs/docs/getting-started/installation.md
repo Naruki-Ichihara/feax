@@ -132,57 +132,60 @@ pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihar
 > `pbatch_solve` module FEAX's cuDSS path needs, and `solver='auto'` then finds no
 > direct solver (`No direct solver backend is available`). Installing spineax
 > *without* `--no-deps` reinstalls `jax[cuda13]` and upgrades NumPy, which breaks any
-> environment that must keep its existing JAX (e.g. Docker's NVCR base).
+> environment that must keep its existing JAX (e.g. NVIDIA's NVCR JAX container).
 
 ## Docker
 
-FEAX provides a Dockerfile based on NVIDIA's JAX image (`nvcr.io/nvidia/jax:26.08-py3`, JAX 0.11 / CUDA 13), which includes JAX pre-compiled for CUDA 13. JAX is **not** reinstalled during the build: the image's `jax` / `jaxlib` versions are pinned through `PIP_CONSTRAINT=/etc/pip-constraints-jax.txt`, which also stays active inside the container.
+Prebuilt images are published on the GitHub Container Registry as
+[`ghcr.io/naruki-ichihara/feax`](https://github.com/Naruki-Ichihara/feax/pkgs/container/feax), for
+`linux/amd64` and `linux/arm64`:
 
-> **Note:** Inside the container, a `pip install` whose dependencies require a different JAX fails with `ResolutionImpossible` instead of replacing the base JAX (a PyPI `jax`/`jaxlib` over the NVCR build breaks the CUDA plugin with `PJRT_FFI_UserData_Add_Args size` errors). Install such packages with `--no-deps`.
+| Tag | JAX | Solvers | Also includes |
+|---|---|---|---|
+| `cpu` | CPU | CHOLMOD / UMFPACK (scikit-sparse), SciPy, AMG | |
+| `cpu-full` | CPU | as `cpu` | meshing, I/O and the gene toolkits (tetgen, pyvista, h5py, matplotlib, nlopt, optax; gmsh on amd64) |
+| `cuda13` | CUDA 13 | cuDSS (spineax), AMG | |
+| `cuda13-full` | CUDA 13 | as `cuda13` | as `cpu-full` |
 
-### Build Arguments
+Each tag also exists pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.1.0-cuda13`.
+The images are built from `docker/Dockerfile` on `python:3.12-slim`. Every CUDA
+library comes from pip wheels, so the host needs only the NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+`.github/workflows/docker-image.yml` builds, smoke-tests and publishes them on
+every version tag.
 
-| Argument | Default | Description |
-|---|---|---|
-| `INSTALL_DOCS` | `false` | Install Node.js 20 + pydoc-markdown + Docusaurus dependencies |
+```bash
+# CPU
+docker run --rm -it -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cpu python my_script.py
 
-### Build Docker Image
+# GPU
+docker run --rm -it --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda13 python my_script.py
+```
 
-Standard build:
+The working directory inside the container is `/work`. Each image carries a smoke
+test, a small cantilever solved with every solver the image ships:
+
+```bash
+docker run --rm --gpus all ghcr.io/naruki-ichihara/feax:cuda13 python /opt/feax/smoke.py cuda13
+```
+
+### Build the images yourself
 
 ```bash
 git clone https://github.com/Naruki-Ichihara/feax.git
 cd feax
-docker build -t feax:latest .
+docker build -f docker/Dockerfile --build-arg VARIANT=cuda13 -t feax:cuda13 .
 ```
 
-Build with Docusaurus support (for docs development):
+| Build argument | Default | Description |
+|---|---|---|
+| `VARIANT` | `cpu` | `cpu` or `cuda13` |
+| `FULL` | `0` | `1` adds the meshing, I/O and gene toolkits |
+| `JAX_VERSION` | `0.12.2` | JAX version installed in the image |
+| `SPINEAX_REF` | `main` | Branch, tag or commit of the spineax fork (CUDA only) |
 
-```bash
-docker build --build-arg INSTALL_DOCS=true -t feax:latest .
-```
-
-### Run Container
-
-```bash
-docker run --gpus all -it feax:latest
-```
-
-### Docker Compose (Recommended)
-
-For development with persistent volumes and GPU support:
-
-```bash
-cd feax
-docker-compose up -d
-docker exec -it feax bash
-```
-
-The docker-compose configuration includes:
-- GPU support (`deploy.resources.reservations.devices`)
-- Volume mounting for development (`./:/workspace`)
-- WSL2 display support (for GUI applications like gmsh)
-- Shared memory configuration (`shm_size: 4gb`)
+`docker/build.sh` builds and smoke-tests every flavor for the machine it runs on
+(`docker/build.sh cpu cuda13` for just those two).
 
 ## Docs Development
 

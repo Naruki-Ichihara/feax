@@ -1,0 +1,166 @@
+# Build the FEAX runtime images from docker/Dockerfile and publish them to the GitHub
+# Container Registry as ghcr.io/<owner>/feax:<version>-<flavor> and :<flavor>, for
+# linux/amd64 and linux/arm64 (each built natively on its own runner, then merged into one tag).
+#
+#   - Pushing a v* tag: build from the tag and publish.
+#   - Manual run: build from the tag given; with "publish" unchecked it only builds
+#     and smoke-tests, as a check.
+#
+# No setup: the workflow's own GITHUB_TOKEN publishes to GHCR. The image's
+# org.opencontainers.image.source label links the package to this repository; after the
+# first publish, make the package public once in its settings.
+name: Docker image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, e.g. v1.1.0"
+        required: true
+      publish:
+        description: "Publish to GHCR"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [cpu, cpu-full, cuda13, cuda13-full]
+        platform: [linux/amd64, linux/arm64]
+    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+
+      # feax itself comes from the tag; docker/ from the commit running this workflow, so a
+      # release tagged before docker/ existed (v1.1.0) still builds. The Dockerfile's
+      # .dockerignore sends only feax/, pyproject.toml, README, LICENSE and smoke.py.
+      - uses: actions/checkout@v4
+        with:
+          path: .ci
+      - name: docker/ from this workflow's commit
+        run: cp -r .ci/docker . && ls docker
+
+      # GHCR names must be lower case
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/feax" >> "$GITHUB_ENV"
+
+      # The CUDA wheels need more room than a runner has free by default.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+
+      - name: Flavor and version
+        id: meta
+        run: |
+          f=${{ matrix.flavor }}; variant=${f%-full}; full=0; [ "$f" != "$variant" ] && full=1
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "tag $REF, pyproject version $VERSION"
+          test "${REF#v}" = "$VERSION"
+          echo "variant=$variant" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          p=${{ matrix.platform }}; echo "pair=${f}-${p//\//-}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VARIANT=${{ steps.meta.outputs.variant }}
+            FULL=${{ steps.meta.outputs.full }}
+          load: true
+          tags: feax:test
+
+      # No GPU on the runners: the CUDA images only check the solver stack is installed.
+      - name: Smoke test
+        run: docker run --rm feax:test python /opt/feax/smoke.py ${{ steps.meta.outputs.variant }}
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same inputs as above, so this reuses the builder's cache.
+      - name: Push by digest
+        if: env.PUBLISH == 'true'
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VARIANT=${{ steps.meta.outputs.variant }}
+            FULL=${{ steps.meta.outputs.full }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Record the digest
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir -p digests/${{ matrix.flavor }}
+          touch "digests/${{ matrix.flavor }}/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+      - uses: actions/upload-artifact@v4
+        if: env.PUBLISH == 'true'
+        with:
+          name: digest-${{ steps.meta.outputs.pair }}
+          path: digests/*
+          retention-days: 1
+
+  merge:
+    needs: build
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flavor: [cpu, cpu-full, cuda13, cuda13-full]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: digests
+          pattern: digest-${{ matrix.flavor }}-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/feax" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the multi-platform image
+        working-directory: digests/${{ matrix.flavor }}
+        run: |
+          V=${REF#v}; F=${{ matrix.flavor }}
+          docker buildx imagetools create -t "$IMAGE:$V-$F" -t "$IMAGE:$F" \
+            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$V-$F"
