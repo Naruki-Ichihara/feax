@@ -1,11 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
+import {createRenderer, NoWebGL} from '../GLSafe';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 
 /**
- * The kink band of a compressed fibre/resin cell as an animated volume: the resin's equivalent
+ * The kink band of a compressed fiber/resin cell as an animated volume: the resin's equivalent
  * shear strain of every load step (docs/tools/kink_volume.py -> static/data/kink.*), ray
- * marched through a 3D texture with the jet colour map, the fibres transparent. The cell is
+ * marched through a 3D texture with the jet color map, the fibers transparent. The cell is
  * drawn in its deformed shape: every sample is pulled back through the step's displacement
  * (magnified by `warp`), and the steps are blended in time. A small load path beside it marks
  * the current step. Drag turns it. Fetched only near the viewport, paused off screen; with
@@ -20,7 +21,7 @@ type Meta = {
   cross: {n: number; z_mm: number};
 };
 
-// the colours of a section code: 0 empty, 1 fibre, 2..255 the resin's gamma_eq on jet
+// the colors of a section code: 0 empty, 1 fiber, 2..255 the resin's gamma_eq on jet
 const LUT = (() => {
   const t = new Uint8ClampedArray(256 * 4);
   for (let v = 1; v < 256; v++) {
@@ -58,7 +59,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-// local coordinates: x along the cell's z (the fibres), y along its x, z along its y.
+// local coordinates: x along the cell's z (the fibers), y along its x, z along its y.
 const FRAG = `
 precision highp float;
 precision highp sampler3D;
@@ -126,6 +127,7 @@ async function fetchBytes(url: string) {
 
 export default function KinkVolume({base, className, stageClassName, warp = 3}:
   {base: string; className?: string; stageClassName?: string; warp?: number}) {
+  const [noGL, setNoGL] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const dot = useRef<SVGCircleElement>(null);
   const stepLabel = useRef<HTMLSpanElement>(null);
@@ -163,7 +165,8 @@ export default function KinkVolume({base, className, stageClassName, warp = 3}:
         if (w > 0.01) { g.globalAlpha = w; g.drawImage(fr[b], 0, 0); }
       };
 
-      const renderer = new THREE.WebGLRenderer({antialias: false, alpha: true});
+      const renderer = createRenderer({antialias: false, alpha: true});
+      if (!renderer) { setNoGL(true); return; }
       renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
       el.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
@@ -194,7 +197,7 @@ export default function KinkVolume({base, className, stageClassName, warp = 3}:
         disps.push(d);
       }
 
-      // the cell's long side (its z, the fibres) spans 1 along local x
+      // the cell's long side (its z, the fibers) spans 1 along local x
       const [sx, sy, sz] = m.size_mm;
       const k = 1 / sz;
       const half = new THREE.Vector3(sz * k / 2, sx * k / 2, sy * k / 2);
@@ -330,13 +333,14 @@ export default function KinkVolume({base, className, stageClassName, warp = 3}:
       `${i ? 'L' : 'M'}${(8 + (e / emax) * 164).toFixed(1)},${(92 - (meta.stress_MPa[i] / smax) * 80).toFixed(1)}`).join(' ');
   })() : '';
 
+  if (noGL) throw new NoWebGL();
   return (
     <div className={className}>
       <div className="kv-left">
         <figure className="kv-cross">
           <div className="kv-frame"><canvas ref={crossCv} /></div>
           <figcaption>
-            Cross-section where the kink band forms: the fibres (grey) and the resin between them.
+            Cross-section where the kink band forms: the fibers (grey) and the resin between them.
           </figcaption>
         </figure>
         <div className="kv-row">
@@ -354,7 +358,7 @@ export default function KinkVolume({base, className, stageClassName, warp = 3}:
         </div>
       </div>
       <div ref={box} className={stageClassName} data-state={state}
-           role="img" aria-label="A compressed fibre and resin cell, its resin's shear strain localising into a kink band; drag to turn it">
+           role="img" aria-label="A compressed fiber and resin cell, its resin's shear strain localizing into a kink band; drag to turn it">
         {state !== 'ready' && <span className="kv-msg">{state === 'error' ? 'The volume could not be loaded.' : 'Loading the volume…'}</span>}
       </div>
     </div>

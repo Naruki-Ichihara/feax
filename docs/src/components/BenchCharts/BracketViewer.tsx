@@ -1,12 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
+import {createRenderer, NoWebGL} from '../GLSafe';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /**
- * The optimised GE bracket as a point cloud to turn with the pointer: one point per design
- * voxel of a topology run (docs/tools/topopt_points.py -> static/models/*.pts), its colour and
+ * The optimized GE bracket as a point cloud to turn with the pointer: one point per design
+ * voxel of a topology run (docs/tools/topopt_points.py -> static/models/*.pts), its color and
  * size by the voxel's density, so the solid shows as bright metal and the grey zone as a faint
  * ember haze. A switch at the top left shows instead the 0.5 density surface as a metal mesh
  * (`meshSrc`, docs/tools/topopt_glb.py -> *.glb, fetched on first use). Drag turns it; it turns slowly by itself until touched. The points are fetched
@@ -68,6 +69,7 @@ async function loadPoints(src: string) {
 type View = 'points' | 'mesh';
 
 export default function BracketViewer({src, meshSrc, className}: {src: string; meshSrc?: string; className?: string}) {
+  const [noGL, setNoGL] = useState(false);
   const [view, setView] = useState<View>('points');
   const [meshState, setMeshState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const show = useRef<(v: View) => void>(() => {});
@@ -84,7 +86,8 @@ export default function BracketViewer({src, meshSrc, className}: {src: string; m
 
     const start = () => {
       setState('loading');
-      const renderer = new THREE.WebGLRenderer({antialias: false, alpha: true});
+      const renderer = createRenderer({antialias: false, alpha: true});
+      if (!renderer) { setNoGL(true); return; }
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       el.appendChild(renderer.domElement);
 
@@ -135,7 +138,7 @@ export default function BracketViewer({src, meshSrc, className}: {src: string; m
 
       let points: THREE.Points | null = null, mesh: THREE.Object3D | null = null, pmrem: THREE.PMREMGenerator | null = null;
       const fitMesh = (m: THREE.Object3D) => {
-        // the surface onto the cloud: same orientation, its box centred and scaled onto the cloud's
+        // the surface onto the cloud: same orientation, its box centered and scaled onto the cloud's
         m.rotation.x = -Math.PI / 2;                                // the data is z-up, three is y-up
         m.updateMatrixWorld(true);
         const mb = new THREE.Box3().setFromObject(m), pb = points ? new THREE.Box3().setFromObject(points) : mb;
@@ -244,9 +247,10 @@ export default function BracketViewer({src, meshSrc, className}: {src: string; m
     };
   }, [src, meshSrc]);
 
+  if (noGL) throw new NoWebGL();
   return (
     <div ref={box} className={className} data-state={state}
-         role="img" aria-label="The topology-optimised GE bracket, as a cloud of its design voxels or as its surface, which you can turn by dragging">
+         role="img" aria-label="The topology-optimized GE bracket, as a cloud of its design voxels or as its surface, which you can turn by dragging">
       {state === 'ready' && meshSrc && (
         <div className="bv-switch" role="group" aria-label="Show the result as">
           {(['points', 'mesh'] as View[]).map(v => (

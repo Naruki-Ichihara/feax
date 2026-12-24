@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import * as THREE from 'three';
+import {createRenderer, NoWebGL} from '../GLSafe';
 
 /**
  * "Move the neck": Spot's head follows the visitor's pointer.
@@ -161,7 +162,7 @@ const FRAG_FACE = /* glsl */ `
   void main() {
     vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
     float lambert = 0.55 + 0.45 * abs(dot(n, normalize(uLight)));
-    // uMix 0: colour by displacement magnitude; 1: by von Mises stress. The stress is
+    // uMix 0: color by displacement magnitude; 1: by von Mises stress. The stress is
     // concentrated at the neck and the hooves, so its ramp is compressed (gamma 0.6) to keep
     // the gradient over the body readable.
     float su = clamp(vMag / uMagMax, 0.0, 1.0);
@@ -186,6 +187,7 @@ const AMP = 16;
 
 export default function SpotNeck({className, mode = 'displacement', onLoad}:
     {className?: string; mode?: Mode; onLoad?: (p: Pull) => void}) {
+  const [noGL, setNoGL] = useState(false);
   const mount = useRef<HTMLDivElement>(null);
   const dataUrl = useBaseUrl('/data/spot_neck.bin');
   const onLoadRef = useRef(onLoad);
@@ -202,7 +204,8 @@ export default function SpotNeck({className, mode = 'displacement', onLoad}:
     let visible = true;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: 'high-performance'});
+    const renderer = createRenderer({antialias: true, alpha: true, powerPreference: 'high-performance'});
+    if (!renderer) { setNoGL(true); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
     el.appendChild(renderer.domElement);
@@ -353,7 +356,7 @@ export default function SpotNeck({className, mode = 'displacement', onLoad}:
       w.fill(0);
       w[0] = cur.x * cur.m; w[1] = cur.y * cur.m; w[2] = cur.z * cur.m;
       uniforms.uMagMax.value = Math.max(0.35, cur.m);
-      // The colouring switches with a short fade rather than a cut.
+      // The coloring switches with a short fade rather than a cut.
       const mixGoal = modeRef.current === 'stress' ? 1 : 0;
       uniforms.uMix.value += (mixGoal - uniforms.uMix.value) * 0.15;
       renderer.render(scene, camera);
@@ -381,6 +384,7 @@ export default function SpotNeck({className, mode = 'displacement', onLoad}:
     };
   }, [dataUrl]);
 
+  if (noGL) throw new NoWebGL();
   return <div ref={mount} className={className} data-ready={ready ? '1' : '0'} role="img"
               aria-label="Spot the cow, whose head follows the pointer as its neck bends" />;
 }

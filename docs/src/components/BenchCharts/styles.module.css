@@ -841,3 +841,8 @@
 :global(html[data-ultra]:not([data-bright])) .flowCode :global(.token.punctuation) { color: #a3a6ad !important; }
 :global(html[data-ultra]:not([data-bright])) .flowCode :global(.clean-btn) { color: #c9cbd1; }
 
+
+/* The still that stands in for the kink-band view when WebGL is unavailable. */
+.kinkStill {
+  height: auto !important;
+}

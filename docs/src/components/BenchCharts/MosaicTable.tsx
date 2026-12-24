@@ -1,4 +1,5 @@
 import bench from '@site/static/data/bench.json';
+import {shown} from './chart';
 
 /**
  * The Mosaic cost results as a plain table for the benchmarks page: forward and gradient
@@ -48,7 +49,7 @@ export default function MosaicTable({last = 3}: {last?: number}) {
       <tbody>
         {B.solvers.map(s => (
           <tr key={s.name}>
-            <td style={{whiteSpace: 'nowrap'}}>{s.name}</td>
+            <td style={{whiteSpace: 'nowrap'}}>{s.name === 'feax' ? 'FEAX (direct)' : shown(s.name)}</td>
             {cols.map(({key, i}, c) => {
               const v = s[key][i];
               return <td key={`${key}${i}`} style={{textAlign: 'right', fontVariantNumeric: 'tabular-nums'}}>{v != null && v === best[c] ? <strong>{fmt(v)}</strong> : fmt(v)}</td>;

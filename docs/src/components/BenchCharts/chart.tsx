@@ -4,7 +4,7 @@ import styles from './styles.module.css';
 
 /**
  * The log-log line chart shared by the landing page's benchmark highlights (index.tsx) and
- * the benchmarks page (BenchPage.tsx), with its formatting helpers. Colours come from the
+ * the benchmarks page (BenchPage.tsx), with its formatting helpers. Colors come from the
  * --bc-* custom properties of the surrounding section; a line's tone picks one of them and
  * its dash tells lines of the same tone apart.
  */
@@ -28,6 +28,9 @@ export const tickT = (s: number) =>
 
 export const tickN = (n: number) =>
   n >= 1e6 ? `${+(n / 1e6).toPrecision(3)}M` : n >= 1e3 ? `${+(n / 1e3).toPrecision(3)}k` : `${n}`;
+
+/** A solver as the page names it: the project is FEAX; `feax` is its package name. */
+export const shown = (name: string) => name.replace(/\bfeax\b/g, 'FEAX');
 
 export const gpuName = (s: string) => s.replace(/^NVIDIA\s+/, '').split(/\s+/)[0];
 
@@ -75,7 +78,7 @@ export const toneVar: Record<Tone, string> = {
   accent: 'var(--bc-accent)', accent2: 'var(--bc-accent2)', context: 'var(--bc-context)',
 };
 
-/** The key of a line in legends and tooltips: a short stroke in its colour and dash. */
+/** The key of a line in legends and tooltips: a short stroke in its color and dash. */
 function Swatch({line}: {line: Line}) {
   return (
     <svg className={styles.swatch} width={22} height={10} aria-hidden="true">
@@ -174,7 +177,7 @@ export function LogChart({title, sub, x, lines, xTitle, yTitle, limit, refY, hei
   };
 
   const tipLeft = idx == null ? 0 : X(x[idx]) + 14 + 190 > width ? X(x[idx]) - 14 - 190 : X(x[idx]) + 14;
-  const order: Tone[] = ['context', 'accent2', 'accent'];        // the emphasised line on top
+  const order: Tone[] = ['context', 'accent2', 'accent'];        // the emphasized line on top
   const drawn = order.flatMap(t => lines.filter(l => l.tone === t));
 
   return (
@@ -216,7 +219,7 @@ export function LogChart({title, sub, x, lines, xTitle, yTitle, limit, refY, hei
             <g key={l.x}>
               <line x1={X(l.x)} x2={X(l.x)} y1={m.t} y2={m.t + ph} stroke="var(--bc-muted)"
                     strokeWidth={1.5} strokeDasharray="6 4" />
-              {/* along the line, reading upwards, so neighbouring limits never collide */}
+              {/* along the line, reading upwards, so neighboring limits never collide */}
               <text className={styles.refLabel} transform={`translate(${X(l.x) - 7} ${m.t + ph - 8}) rotate(-90)`}
                     textAnchor="start">{l.label}</text>
             </g>

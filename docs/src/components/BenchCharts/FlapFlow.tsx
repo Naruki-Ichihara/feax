@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
+import {createRenderer, NoWebGL} from '../GLSafe';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 
 /* The one-way XLB -> FEAX example (examples/coupling/xlb_feax_flap): tracers carried by the
@@ -51,7 +52,7 @@ function half(h: number) {
 
 const GAP = 40, RATE = 38, PULSE = 22;   // samples: dark gap between pulses, speed (per s), pulse length
 
-// streamlines: every path drawn faintly, coloured by speed, with a pulse of light that runs
+// streamlines: every path drawn faintly, colored by speed, with a pulse of light that runs
 // along it at the flow's own speed (one sample per 1/RATE s)
 const VERT = /* glsl */`
 attribute float aSpeed;
@@ -91,6 +92,7 @@ function flapColour(t: number, out: THREE.Color) {
 }
 
 export default function FlapFlow({src, className, mag = 20}: {src: string; className?: string; mag?: number}) {
+  const [noGL, setNoGL] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [meta, setMeta] = useState<{uRef: number; deflMm: number} | null>(null);
@@ -106,15 +108,16 @@ export default function FlapFlow({src, className, mag = 20}: {src: string; class
       setState('loading');
       load(src).then(d => {
         if (disposed) return;
-        const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+        const renderer = createRenderer({antialias: true, alpha: true});
+        if (!renderer) { setNoGL(true); return; }
         renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
         el.appendChild(renderer.domElement);
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(28, 1, 1, 2000);
-        const centre = new THREE.Vector3(d.nx / 2, d.ny / 2 - 4, d.nz / 2);
+        const center = new THREE.Vector3(d.nx / 2, d.ny / 2 - 4, d.nz / 2);
         const dir = new THREE.Vector3(-0.55, 0.5, 1).normalize();
         const controls = new OrbitControls(camera, renderer.domElement);
-        controls.target.copy(centre);
+        controls.target.copy(center);
         controls.enableDamping = true;
         controls.enableZoom = false;
         controls.enablePan = false;
@@ -149,7 +152,7 @@ export default function FlapFlow({src, className, mag = 20}: {src: string; class
         scene.add(new THREE.Points(latGeo, new THREE.PointsMaterial({
           color: ink, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.32, depthWrite: false})));
 
-        // flap: the voxel surface, displaced, flat-shaded and coloured by |u|
+        // flap: the voxel surface, displaced, flat-shaded and colored by |u|
         const nQ = d.quads.length / 4;
         const nN = d.nodes.length / 3;
         const umag = new Float32Array(nN);
@@ -177,9 +180,9 @@ export default function FlapFlow({src, className, mag = 20}: {src: string; class
         scene.add(wire);
         const setMag = (m: number) => {
           const p = (n: number, out: Float32Array, at: number) => {
-            out[at] = d.nodes[3 * n] + m * 1e-3 * d.deflMm * d.disp[3 * n];
-            out[at + 1] = d.nodes[3 * n + 1] + m * 1e-3 * d.deflMm * d.disp[3 * n + 1];
-            out[at + 2] = d.nodes[3 * n + 2] + m * 1e-3 * d.deflMm * d.disp[3 * n + 2];
+            out[at] = d.nodes[3 * n] + m * d.deflMm * d.disp[3 * n];
+            out[at + 1] = d.nodes[3 * n + 1] + m * d.deflMm * d.disp[3 * n + 1];
+            out[at + 2] = d.nodes[3 * n + 2] + m * d.deflMm * d.disp[3 * n + 2];
           };
           for (let q = 0; q < nQ; q++) {
             for (let k = 0; k < 6; k++) p(d.quads[4 * q + corner[k]], pos, (6 * q + k) * 3);
@@ -246,7 +249,7 @@ export default function FlapFlow({src, className, mag = 20}: {src: string; class
           camera.updateProjectionMatrix();
           const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
           const dist = Math.max(d.nx * 0.5 / (t * camera.aspect), d.ny * 0.95 / t);
-          camera.position.copy(centre).addScaledVector(dir, dist);
+          camera.position.copy(center).addScaledVector(dir, dist);
         };
         const ro = new ResizeObserver(resize);
         ro.observe(el);
@@ -298,6 +301,7 @@ export default function FlapFlow({src, className, mag = 20}: {src: string; class
   }, [src, mag]);
 
   const uPhys = meta ? meta.uRef * 2 : 0;   // lattice 0.05 <-> 0.1 m/s
+  if (noGL) throw new NoWebGL();
   return (
     <div ref={box} className={className}>
       {state !== 'ready' && <span>{state === 'error' ? 'Could not load the flow.' : 'Loading…'}</span>}

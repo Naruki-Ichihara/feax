@@ -1,9 +1,10 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import * as THREE from 'three';
+import {createRenderer, NoWebGL} from '../GLSafe';
 
 /**
- * The landing hero: the GE jet engine bracket, topology-optimised by FEAX on a
+ * The landing hero: the GE jet engine bracket, topology-optimized by FEAX on a
  * narrow-band voxel grid, seen as an X-ray while its resolution rises. The
  * density field of every level of the multiresolution run (2.4, 1.2, 0.6 and
  * 0.3 mm cells) is a 3D texture, ray-marched with nearest sampling so the
@@ -12,7 +13,7 @@ import * as THREE from 'three';
  * dissolves into a line drawing of the finished part: the silhouettes of the
  * smoothed density isosurface, which then stays while the camera orbits. The
  * thin straight lines are the edges of the original bracket's CAD model, the
- * design domain the optimiser started from. Data: static/data/ge_bracket_*,
+ * design domain the optimizer started from. Data: static/data/ge_bracket_*,
  * written by docs/tools/ge_bracket_hero_data.py.
  */
 
@@ -119,8 +120,8 @@ function parseSurface(buffer: ArrayBuffer): {position: Float32Array; index: Uint
   return {position, index};
 }
 
-// Our shaders write straight to the canvas with no colour-space conversion, so
-// colours are passed as the sRGB values they are meant to show as.
+// Our shaders write straight to the canvas with no color-space conversion, so
+// colors are passed as the sRGB values they are meant to show as.
 const raw = (hex: number) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 const INK = raw(0xd95f0e);         // the X-ray where the material is thick
 const WARM = raw(0xffb07a);        // where it is thin
@@ -166,7 +167,7 @@ const FRAG = /* glsl */ `
   uniform vec3 uHalf;        // box half size
   uniform vec3 uInk;
   uniform vec3 uWarm;        // the ink where the material is thin
-  uniform vec3 uHaze;        // the design domain's colour
+  uniform vec3 uHaze;        // the design domain's color
   in vec3 vLocal;
   out vec4 outColor;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -201,7 +202,7 @@ const FRAG = /* glsl */ `
 
 // The finished part as a line drawing. Its surface is rendered on its own to
 // an offscreen target (view-space normals, plus depth), and a full-screen pass
-// draws a one-pixel line wherever depth or normal jumps between neighbouring
+// draws a one-pixel line wherever depth or normal jumps between neighboring
 // pixels: silhouettes, holes and creases, in the same hand as the CAD edges.
 const OUTLINE_VERT = /* glsl */ `
   out vec2 vUv;
@@ -251,6 +252,7 @@ const T_SOLID = 0.0;     // pause after the finest level before the surface come
 const T_SOLID_FADE = 1.6; // the X-ray gives way to the surface over this time
 
 export default function HeroCanvas({className, onStage}: {className?: string; onStage?: (s: Stage | null) => void}) {
+  const [noGL, setNoGL] = useState(false);
   const mount = useRef<HTMLDivElement>(null);
   const baseUrl = useBaseUrl('/data/');
   const stageCb = useRef(onStage);
@@ -266,7 +268,8 @@ export default function HeroCanvas({className, onStage}: {className?: string; on
     // The finest level is a 63 MB texture; small screens stop one level earlier.
     const finest = window.innerWidth >= 900 ? 0 : 1;
 
-    const renderer = new THREE.WebGLRenderer({antialias: false, alpha: true, powerPreference: 'high-performance'});
+    const renderer = createRenderer({antialias: false, alpha: true, powerPreference: 'high-performance'});
+    if (!renderer) { setNoGL(true); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setClearColor(0x000000, 0);
     el.appendChild(renderer.domElement);
@@ -377,7 +380,7 @@ export default function HeroCanvas({className, onStage}: {className?: string; on
       box.renderOrder = 1;
       group.add(box);
       t0 = performance.now();
-      // The CAD edges, in the box frame (the box is centred on the group's origin).
+      // The CAD edges, in the box frame (the box is centered on the group's origin).
       const pts = parseEdges(await fetchBuffer(baseUrl + 'ge_bracket_edges.fxe'));
       if (disposed) return;
       for (let i = 0; i < pts.length; i += 3) {
@@ -483,7 +486,7 @@ export default function HeroCanvas({className, onStage}: {className?: string; on
         look.z + r * Math.cos(elv) * Math.cos(az));
       camera.lookAt(look);
       if (camera.aspect > 1.2) {
-        // On wide screens the part sits a little right of centre.
+        // On wide screens the part sits a little right of center.
         camera.updateMatrixWorld();
         const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
         const widthAtPart = 2 * r * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
@@ -531,5 +534,6 @@ export default function HeroCanvas({className, onStage}: {className?: string; on
     };
   }, [baseUrl]);
 
+  if (noGL) throw new NoWebGL();
   return <div ref={mount} className={className} aria-hidden="true" />;
 }

@@ -3,6 +3,7 @@ import {useEffect, useState} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import BrowserOnly from '@docusaurus/BrowserOnly';
+import GLBoundary from '@site/src/components/GLSafe';
 import {useThemeZone} from '@site/src/components/scrollTheme';
 import Layout from '@theme/Layout';
 import CodeBlock from '@theme/CodeBlock';
@@ -99,7 +100,11 @@ function Hero() {
       <BrowserOnly>
         {() => {
           const HeroCanvas = require('@site/src/components/HeroCanvas').default;
-          return <HeroCanvas className={styles.canvas} onStage={setStage} />;
+          return (
+            <GLBoundary still="/img/stills/hero.webp" blend="darken" alt="" className={styles.canvas} fit="cover">
+              <HeroCanvas className={styles.canvas} onStage={setStage} />
+            </GLBoundary>
+          );
         }}
       </BrowserOnly>
       <div className={styles.heroShade} />
@@ -187,10 +192,15 @@ function NeckDemo() {
             <BrowserOnly>
               {() => {
                 const SpotNeck = require('@site/src/components/SpotNeck').default;
-                return <SpotNeck className={styles.demoCanvas} mode={mode} onLoad={setPull} />;
+                return (
+                  <GLBoundary still={`/img/stills/spot-${mode}.webp`} blend="darken" className={styles.demoCanvas}
+                    alt={`A spot-welded neck under tension, colored by ${mode}`}>
+                    <SpotNeck className={styles.demoCanvas} mode={mode} onLoad={setPull} />
+                  </GLBoundary>
+                );
               }}
             </BrowserOnly>
-            <div className={styles.demoSwitch} role="radiogroup" aria-label="Colour the surface by">
+            <div className={styles.demoSwitch} role="radiogroup" aria-label="Color the surface by">
               {(['displacement', 'stress'] as DemoMode[]).map(m => (
                 <button key={m} type="button" role="radio" aria-checked={mode === m}
                         className={styles.demoSwitchOption} data-on={mode === m ? '1' : '0'}
@@ -201,6 +211,55 @@ function NeckDemo() {
             </div>
             <div className={styles.demoLive} data-live={pull.live ? '1' : '0'}>{pull.live ? 'you' : 'idle'}</div>
           </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const SHIP = `from tesseract_core import Tesseract
+
+image = "ghcr.io/naruki-ichihara/feax-linear-elasticity:latest"
+with Tesseract.from_image(image) as fe:
+    out = fe.apply(inputs)          # displacement, compliance
+    g = fe.vector_jacobian_product(
+        inputs, ["youngs_modulus"], ["compliance"],
+        {"compliance": 1.0})`;
+
+/** Measured, not estimated: PyPI's wheel size, a cold `uv pip install jax feax` (CPU), GHCR's layer sizes. */
+const LIGHT: {value: string; label: string}[] = [
+  {value: '497 KB', label: 'the wheel: pure Python, one for every platform'},
+  {value: '3', label: 'dependencies besides JAX: NumPy, SciPy, Basix'},
+  {value: '1.7 s', label: 'a cold install of JAX and FEAX (uv, CPU)'},
+  {value: '338 MB', label: 'the Tesseract image on GHCR (CPU, compressed)'},
+];
+
+function Ship() {
+  return (
+    <section className={styles.section}>
+      <div className={clsx('container', styles.shipGrid)}>
+        <div>
+          <Learn to="https://github.com/Naruki-Ichihara/feax/tree/main/examples/tesseract" />
+          <h2 className={styles.statementText} data-reveal>
+            Half a megabyte. <span className={styles.accent}>Ships as a container.</span>
+          </h2>
+          <dl className={styles.shipStats} data-reveal>
+            {LIGHT.map(s => (
+              <div key={s.value} className={styles.shipStat}>
+                <dt>{s.value}</dt>
+                <dd>{s.label}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className={styles.shipCode}>
+          <div data-reveal>
+            <CodeBlock language="python" title="Ship">{SHIP}</CodeBlock>
+          </div>
+          <p className={styles.sub} data-reveal>
+            The core is pure Python, with no MPI or PETSc to install. Each release builds a FEAX solver
+            as a Tesseract and publishes it to GHCR: pull it, call it over HTTP, differentiate through it.
+          </p>
         </div>
       </div>
     </section>
@@ -272,6 +331,8 @@ export default function Home(): ReactNode {
         </div>
       </section>
       </CodeZone>
+
+      <Ship />
 
       <section className={clsx(styles.section, styles.sectionAlt)}>
         <div className={clsx('container', styles.narrow)}>

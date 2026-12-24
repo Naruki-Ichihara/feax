@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react';
 import bench from '@site/static/data/bench.json';
-import {LogChart, fmtN, tickN} from './chart';
+import {LogChart, fmtN, tickN, shown} from './chart';
 import type {Line, Num, Tone} from './chart';
 import styles from './styles.module.css';
 
@@ -8,9 +8,9 @@ import styles from './styles.module.css';
  * The charts of the benchmarks page: every solver of the Mosaic structural-mesh cost suite,
  * one chart per measure, from static/data/bench.json (docs/tools/mosaic_bench_data.py).
  *
- * The four feax solvers are orange, the other codes grey. Within a colour the dash tells
+ * The four feax solvers are orange, the other codes grey. Within a color the dash tells
  * the solvers apart, and it follows the pairing of the comparison: feax Jacobi-CG and
- * torch-fem are both solid, feax Jacobi-BiCGSTAB and JAX-FEM both dashed. The colours
+ * torch-fem are both solid, feax Jacobi-BiCGSTAB and JAX-FEM both dashed. The colors
  * follow the docs theme (light or dark): see .doc in styles.module.css.
  */
 
@@ -28,7 +28,7 @@ const STYLE: Record<string, {tone: Tone; dash?: string}> = {
   'torch-fem': {tone: 'context'},
   'JAX-FEM': {tone: 'context', dash: DASH},
 };
-const label = (s: Solver) => (s.name === 'feax' ? 'feax (direct)' : s.name);
+const label = (s: Solver) => (s.name === 'feax' ? 'FEAX (direct)' : shown(s.name));
 
 function lines(values: (s: Solver) => Num[]): Line[] {
   return B.solvers.map(s => ({
@@ -106,14 +106,14 @@ export function Speedup() {
     const sa = solver(a), sb = solver(b);
     if (!sa || !sb) return [];
     return [
-      {key: `${a}-f`, label: `${a} vs ${b}, forward`, tone, values: ratio(sa.solve, sb.solve)},
-      {key: `${a}-g`, label: `${a} vs ${b}, gradient`, tone, dash: DASH, values: ratio(sa.grad, sb.grad)},
+      {key: `${a}-f`, label: `${shown(a)} vs ${b}, forward`, tone, values: ratio(sa.solve, sb.solve)},
+      {key: `${a}-g`, label: `${shown(a)} vs ${b}, gradient`, tone, dash: DASH, values: ratio(sa.grad, sb.grad)},
     ];
   });
   return (
     <Doc>
       <LogChart {...common} title="Speed-up over the matching code"
-                sub="Same Krylov method and tolerance; above 1× feax is faster"
+                sub="Same Krylov method and tolerance; above 1× FEAX is faster"
                 yTitle="speed-up" fmtY={fmtX} tickY={tickX} refY={{y: 1, label: '1×, same speed'}} lines={ls} />
     </Doc>
   );

@@ -4,10 +4,11 @@ import {useEffect, useRef} from 'react';
 import Link from '@docusaurus/Link';
 import CodeBlock from '@theme/CodeBlock';
 import BrowserOnly from '@docusaurus/BrowserOnly';
+import GLBoundary from '../GLSafe';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import bench from '@site/static/data/bench.json';
 import Warp from './Warp';
-import {LogChart, fmtN, fmtT, gpuName} from './chart';
+import {LogChart, fmtN, fmtT, gpuName, shown} from './chart';
 import type {Line, Num, Tone} from './chart';
 import styles from './styles.module.css';
 
@@ -58,7 +59,7 @@ function Tiles({items}: {items: {value: string; label: ReactNode; note?: ReactNo
 
 // ---- the three blocks ----------------------------------------------------------------------
 
-/** feax as one line: the fastest of its solvers at each size, the solver named in the tooltip. */
+/** FEAX as one line: the fastest of its solvers at each size, the solver named in the tooltip. */
 function feaxBest(key: 'solve' | 'grad'): Line {
   const fx = B.solvers.filter(s => s.feax);
   const values: Num[] = [];
@@ -72,7 +73,7 @@ function feaxBest(key: 'solve' | 'grad'): Line {
     values.push(best ? best[key][i] : null);
     detail.push(best ? best.method : null);
   });
-  return {key: 'feax', label: 'feax', tone: 'accent', values, detail};
+  return {key: 'feax', label: 'FEAX', tone: 'accent', values, detail};
 }
 
 function speedLines(key: 'solve' | 'grad'): Line[] {
@@ -95,9 +96,9 @@ function Speed() {
         <a href="https://github.com/pasteurlabs/mosaic">Mosaic</a>, an open benchmark for
         differentiable physics solvers.
       </p>
-      <Tiles items={B.headline.map(h => ({value: h.value, label: h.label, note: h.note}))} />
+      <Tiles items={B.headline.map(h => ({value: h.value, label: h.label, note: shown(h.note)}))} />
       <div className={styles.charts}>
-        <LogChart title="Forward solve" sub="Linear elasticity, cantilever plate, HEX8; feax: its fastest solver at each size"
+        <LogChart title="Forward solve" sub="Linear elasticity, cantilever plate, HEX8; FEAX: its fastest solver at each size"
                   x={x} lines={speedLines('solve')} xTitle="unknowns" height={CHART_H} yTitle="time per solve" />
         <LogChart title="Gradient" sub="Compliance with respect to the density, by the adjoint"
                   x={x} lines={speedLines('grad')} xTitle="unknowns" height={CHART_H} yTitle="time per gradient" />
@@ -127,8 +128,8 @@ function mgChart(key: 'elasticity' | 'laplace', gpu: string) {
   const what = key === 'elasticity' ? 'Linear elasticity' : 'Poisson';
   return (
     <LogChart key={key} title={`${what}, cuDSS on several GPUs`}
-              sub={`${gpu} 80 GB each; refactorisation with the analysis reused`}
-              x={p.sizes} lines={lines} limit={limit} xTitle="unknowns" height={CHART_H} yTitle="time per factorisation" />
+              sub={`${gpu} 80 GB each; refactorization with the analysis reused`}
+              x={p.sizes} lines={lines} limit={limit} xTitle="unknowns" height={CHART_H} yTitle="time per factorization" />
   );
 }
 
@@ -150,7 +151,7 @@ function Scale() {
     const what = k === 'elasticity' ? 'elasticity' : 'Poisson';
     const fail = r.failed.length
       ? `${r.failed.join(' and ')} GPU${r.failed.length > 1 || r.failed[0] > 1 ? 's' : ''}: out of memory` : undefined;
-    return [{value: fmtN(r.n), label: `unknowns, ${what}, factorised in ${fmtT(r.t)} on ${r.gpus} ${gpu}s`, note: fail}];
+    return [{value: fmtN(r.n), label: `unknowns, ${what}, factorized in ${fmtT(r.t)} on ${r.gpus} ${gpu}s`, note: fail}];
   });
   return (
     <div className={styles.block} data-reveal>
@@ -187,19 +188,24 @@ function Design() {
         <BrowserOnly fallback={<div className={styles.modelStage} />}>
           {() => {
             const BracketViewer = require('./BracketViewer').default;
-            return <BracketViewer src={model} meshSrc={surface} className={styles.modelStage} />;
+            return (
+              <GLBoundary still="/img/stills/bracket.webp" blend="lighten" className={styles.modelStage}
+                alt="The topology-optimized GE jet engine bracket">
+                <BracketViewer src={model} meshSrc={surface} className={styles.modelStage} />
+              </GLBoundary>
+            );
           }}
         </BrowserOnly>
         <figcaption className={styles.modelCaption}>
           The GE jet engine bracket (GrabCAD, 2013) in Ti-6Al-4V, bolt seats clamped and 9,500 lb
-          on the pin bores at 42° from vertical, optimised for minimum compliance with 10% of the
+          on the pin bores at 42° from vertical, optimized for minimum compliance with 10% of the
           part&rsquo;s volume on {fmtN(t.voxels)} voxels of 0.12 mm ({t.grid.join(' × ')}), reached
           coarse to fine from 1.92 mm. Each design iteration solves only a narrow band
           of {fmtN(t.band_cells)} cells around the material, of the {fmtN(t.part_cells)} in the
           part, by matrix-free multigrid CG on {t.hardware}, and updates the densities by
           optimality criteria with a density filter. Shown after 6 iterations on the finest grid, its compliance
           within 0.05% of the last. One point per 4 × 4 × 4 voxels with density
-          above 0.15, coloured and sized by it; Mesh shows the 0.5 density surface. Drag to turn; Ctrl/&#8984; + scroll, a pinch or
+          above 0.15, colored and sized by it; Mesh shows the 0.5 density surface. Drag to turn; Ctrl/&#8984; + scroll, a pinch or
           the buttons zoom.
         </figcaption>
       </figure>
@@ -248,7 +254,12 @@ function Coupling() {
         <BrowserOnly fallback={<div className={styles.flowStage} />}>
           {() => {
             const FlapFlow = require('./FlapFlow').default;
-            return <FlapFlow src={src} className={styles.flowStage} mag={20} />;
+            return (
+              <GLBoundary still="/img/stills/flap.webp" blend="lighten" className={styles.flowStage}
+                alt="Streamlines of channel flow past an elastic flap, and the flap's deflection">
+                <FlapFlow src={src} className={styles.flowStage} mag={20} />
+              </GLBoundary>
+            );
           }}
         </BrowserOnly>
         <div className={styles.flowCode}>
@@ -263,7 +274,7 @@ function Coupling() {
         voxels&rsquo; HEX8 elements, clamped at the floor, and returns the displacement and the
         compliance gradient by its adjoint. Each code is its own Tesseract, served over HTTP and
         called from one script. One-way: the flow does not see the bend. Streamlines of the
-        time-averaged velocity, coloured by speed, with pulses running at the flow&rsquo;s pace; the flap is coloured by |u| and its displacement
+        time-averaged velocity, colored by speed, with pulses running at the flow&rsquo;s pace; the flap is colored by |u| and its displacement
         magnified 20&times; (dashed: undeformed). The dots are the lattice nodes on the mid-plane. Drag to turn it.
       </p>
     </div>
@@ -282,17 +293,22 @@ function Nonlinearity() {
       <BrowserOnly fallback={<div className={styles.kinkGrid}><div /><div className={styles.kinkStage} /></div>}>
         {() => {
           const KinkVolume = require('./KinkVolume').default;
-          return <KinkVolume base={base} className={styles.kinkGrid} stageClassName={styles.kinkStage} warp={3} />;
+          return (
+            <GLBoundary still="/img/stills/kink.webp" blend="darken" className={styles.kinkStill}
+              alt="A kink band forming in a carbon/epoxy cell compressed along its fibers">
+              <KinkVolume base={base} className={styles.kinkGrid} stageClassName={styles.kinkStage} warp={3} />
+            </GLBoundary>
+          );
         }}
       </BrowserOnly>
       <p className={styles.modelCaption}>
-        A unidirectional carbon/epoxy cell, 24 fibres in 1.59M TET4 elements with periodic
-        sides, compressed along its fibres at finite strain. The resin is J2 deformation theory on its
-        Ramberg&ndash;Osgood shear law and the fibres&rsquo; traced misalignment is the only
+        A unidirectional carbon/epoxy cell, 24 fibers in 1.59M TET4 elements with periodic
+        sides, compressed along its fibers at finite strain. The resin is J2 deformation theory on its
+        Ramberg&ndash;Osgood shear law and the fibers&rsquo; traced misalignment is the only
         imperfection. Arc-length continuation follows the load over its peak and through the
-        snap-back, where the resin&rsquo;s shear localises into a kink band, and on for 31 steps as
-        the band widens at a nearly steady stress. Colour: the resin&rsquo;s equivalent shear strain
-        on the jet scale, fibres left clear (grey in the cross-section); displacements magnified 3&times;. Drag to turn it.
+        snap-back, where the resin&rsquo;s shear localizes into a kink band, and on for 31 steps as
+        the band widens at a nearly steady stress. Color: the resin&rsquo;s equivalent shear strain
+        on the jet scale, fibers left clear (grey in the cross-section); displacements magnified 3&times;. Drag to turn it.
       </p>
     </div>
   );
@@ -317,8 +333,8 @@ export default function BenchHighlights(): ReactNode {
           <span>
             Speed: measured with <a href="https://github.com/pasteurlabs/mosaic">Mosaic</a> (Pasteur
             Labs), structural-mesh problem, on {B.hardware.gpu.replace(/^NVIDIA\s+/, '')}
-            {B.feax_version ? `, feax ${B.feax_version}` : ''}{date ? `, ${date}` : ''}. Scale and
-            design: feax&rsquo;s own runs.
+            {B.feax_version ? `, FEAX ${B.feax_version}` : ''}{date ? `, ${date}` : ''}. Scale and
+            design: FEAX&rsquo;s own runs.
           </span>
         </div>
       </div>

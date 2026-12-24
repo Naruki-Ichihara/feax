@@ -2,7 +2,7 @@ import {useEffect, useRef} from 'react';
 
 /**
  * Standing inside a ring of light, behind the "Ultra speed, ultra scale" headline. The viewer
- * is at the centre of a cylinder (vertical axis) and looks along z; fine streaks lie on the
+ * is at the center of a cylinder (vertical axis) and looks along z; fine streaks lie on the
  * cylinder at fixed heights and run round it. A point at angle th and height y projects to
  * X = f tan(th), Y = f y / cos(th), so each streak is a gently curved line that stays near the
  * middle band in front of the viewer and spreads up and down towards the sides of the screen.
@@ -55,7 +55,7 @@ export default function Warp({className, count = 1400}: {className?: string; cou
       s.len = 0.12 + Math.random() ** 1.5 * 0.7;
       s.w = 0.05 + Math.random() ** 2 * 0.3;
       s.th = fresh ? -TH_MAX + Math.random() * (2 * TH_MAX + s.len) : -TH_MAX - Math.random() * 0.3;
-      // heights: a band round the middle, denser a little above and below the centre line
+      // heights: a band round the middle, denser a little above and below the center line
       const side = Math.random() < 0.5 ? -1 : 1;
       s.y = side * Math.min(1.6, Math.abs(0.1 + gauss() * 0.34));
       s.a = (haze ? 0.03 + Math.random() * 0.04 : 0.22 + Math.random() ** 1.5 * 0.78) * OPACITY;
