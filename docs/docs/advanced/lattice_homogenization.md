@@ -129,9 +129,9 @@ P = flat.pbc.prolongation_matrix(pairings, mesh, vec=3)
 
 **What `periodic_bc_3D()` does:**
 - Creates pairings for all 3 face pairs (x, y, z directions)
-- Creates pairings for all 12 edge pairs
+- Creates pairings for the 9 edge pairs (three slave edges along each axis)
 - Creates pairings for all 7 corner pairs (origin excluded)
-- Total: 25 geometric pairings × 3 components = 75 periodic constraints
+- Total: 19 geometric pairings × 3 components = 57 periodic constraints
 
 The prolongation matrix $\mathbf{P}$ maps reduced DOFs to full DOFs:
 
@@ -166,6 +166,8 @@ to a per-cell array.
 ## Homogenization Solver
 
 Use `flat.solver.create_homogenization_solver()` to compute $\mathbf{C}_{\text{hom}}$:
+
+The solver below is matrix-free CG, the default. With `DirectSolverOptions()` (cuDSS) the solver instead factorizes the regularized $\mathbf{P}^T\mathbf{K}\mathbf{P}$ once and reuses it for every strain case and the adjoints; it falls back to Krylov if cuDSS is unavailable. `fe.vmap` batches a homogenization solver over designs (see [Batched Solves](batched_solves.md)).
 
 ```python
 solver_options = fe.KrylovSolverOptions(
@@ -230,8 +232,9 @@ t_jit_cached = time.time() - t0
 C_hom = result.C_hom
 ```
 
-!!! tip
-    After the first JIT-compiled call (which includes compilation overhead), subsequent calls use the cached compiled version and run significantly faster.
+:::tip
+After the first JIT-compiled call (which includes compilation overhead), subsequent calls use the cached compiled version and run significantly faster.
+:::
 
 ## Extract Engineering Constants
 
@@ -267,7 +270,7 @@ lattice_file = os.path.join(output_dir, "bcc_lattice_structure.vtu")
 fe.utils.save_sol(
     mesh=mesh,
     sol_file=lattice_file,
-    cell_infos=[("density", rho)]
+    point_infos=[("density", rho)]
 )
 ```
 
@@ -295,6 +298,8 @@ $$
 - Elongated = anisotropic (stiffer in certain directions)
 
 ## Complete Code
+
+This is the code of the steps above in one file. The script `examples/advance/lattice_homogenization.py` is a variant of it: it uses a different material, cell size and strut radius, and no JIT timing.
 
 ```python
 import os
@@ -393,7 +398,7 @@ print(f"Relative stiffness (E_eff/E_base): {E_eff/E_base:.3f}")
 output_dir = os.path.join(os.path.dirname(__file__), "data", "vtk")
 os.makedirs(output_dir, exist_ok=True)
 fe.utils.save_sol(mesh=mesh, sol_file=os.path.join(output_dir, "bcc_lattice_structure.vtu"),
-                  cell_infos=[("density", rho)])
+                  point_infos=[("density", rho)])
 flat.utils.visualize_stiffness_sphere(C_hom, output_file=os.path.join(output_dir, "bcc_stiffness_sphere.vtk"))
 ```
 
@@ -404,7 +409,7 @@ flat.utils.visualize_stiffness_sphere(C_hom, output_file=os.path.join(output_dir
 Define any lattice using node-edge graphs:
 
 ```python
-# Octet truss lattice
+# Body-centred cubic (BCC) lattice: every corner joined to the centre
 nodes = np.array([
     [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],  # Bottom
     [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1],  # Top
@@ -452,6 +457,6 @@ compute_C_hom = flat.solver.create_homogenization_solver(
 ## Further Reading
 
 - [Periodic Boundary Conditions](periodic_boundary_conditions.md) - Detailed PBC tutorial
-- `examples/advance/lattice_homogenization.py` - Complete working example
+- `examples/advance/lattice_homogenization.py` - A working variant of the code above
 - [API: flat.graph](../api/reference/feax/flat/graph.md) - Graph-based structure generation
 - [API: flat.solver](../api/reference/feax/flat/solver.md) - Homogenization solvers

@@ -358,12 +358,12 @@ Uniformly refine a mesh by edge subdivision (pure numpy, no Gmsh).
 Each refinement level subdivides every cell into smaller cells of
 the *same type*:
 
-* ``QUAD4`` → 4 sub-quads        (4 edge midpoints + cell centre)
+* ``QUAD4`` → 4 sub-quads        (4 edge midpoints + cell center)
 * ``TRI3``  → 4 sub-triangles    (3 edge midpoints)
 * ``HEX8``  → 8 sub-hexes        (trilinear 2x2x2 subdivision)
 * ``TET4``  → 8 sub-tets         (Bey subdivision)
 
-Edge midpoints (and quad-face centres) are shared between adjacent
+Edge midpoints (and quad-face centers) are shared between adjacent
 cells, so the result is conforming. Node counts grow as ``≈ 4ⁿ``
 (2-D) / ``≈ 8ⁿ`` (3-D) per level — call multiple times only if you
 really need it (memory grows quickly).

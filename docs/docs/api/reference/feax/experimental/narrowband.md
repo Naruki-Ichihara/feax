@@ -14,7 +14,7 @@ giga-voxel scaling path.
 The density update is Optimality Criteria (:func:`oc_update`): a pure-numpy
 O(n) bisection that pairs with the self-adjoint compliance sensitivity (one
 forward solve, no adjoint) and needs no state across the moving band. It is
-valid for compliance minimisation under a single volume constraint only.
+valid for compliance minimization under a single volume constraint only.
 :func:`run_narrowband_mma` is the same moving-band loop driven by the pure-JAX
 MMA (:mod:`feax.experimental.mma`) with the optimizer state (design, previous
 iterates, asymptotes) kept on the FULL grid, so the band may change size freely;
@@ -52,7 +52,7 @@ def oc_update(rho,
 
 Optimality-Criteria density update for a single volume constraint.
 
-The classic Bendsøe multiplicative update used for compliance minimisation.
+The classic Bendsøe multiplicative update used for compliance minimization.
 Given the (filtered) objective sensitivity ``dc`` (dc&lt;0 for compliance), it
 moves density toward the optimality condition and bisects the Lagrange
 multiplier λ so the volume constraint ``Σ ρ·dv = volfrac·Σ dv`` is met::
@@ -94,7 +94,7 @@ One-resolution moving narrow-band SIMP compliance topopt via cmg + OC.
 
 The active band is re-extracted every iteration from the design
 (``dilate(rho&gt;threshold, margin) | keep``), so the cmg solve is O(band) and
-shrinks as the structure localises. Uses the self-adjoint compliance
+shrinks as the structure localizes. Uses the self-adjoint compliance
 sensitivity (ONE forward solve, no adjoint) via
 ``cmg.compliance_and_dc``, the narrow-band sensitivity filter, and
 :func:`oc_update`. This is the reusable core of the moving-band loop (see
@@ -152,7 +152,7 @@ The optimizer state lives on the FULL grid: the design ``x``, the two
 previous iterates and the asymptotes are ``(num_cells,)`` arrays, so the
 band can change size every iteration without any state remapping. Cells
 outside the band get a zero objective gradient and a positive volume
-gradient, so MMA drives them to ``xmin`` — the same behaviour as OC. The
+gradient, so MMA drives them to ``xmin`` — the same behavior as OC. The
 cost is a few full-grid vectors (about ``12 * 8 * num_cells`` bytes in
 float64; pass ``mma_options=dict(dtype=jnp.float32)`` to halve it) and
 O(num_cells) elementwise work per iteration, both on the JAX device; the
@@ -198,11 +198,11 @@ O(band), the key to giga-voxel scaling.
 
 Parameters
 ----------
-- **build_fn** (*callable*): ``build_fn(nx, ny, nz) -&gt; dict(grid=, cmg=, keep=, load_fn=)`` — builds a :class:`StructuredGrid`, its :class:`~feax.experimental.NarrowBandCMG`, the always-active ``keep`` mask, and ``load_fn(cmg, levels) -&gt; b`` at ANY resolution. Loads and supports must be placed by PHYSICAL location so every level is the same problem discretised differently.
+- **build_fn** (*callable*): ``build_fn(nx, ny, nz) -&gt; dict(grid=, cmg=, keep=, load_fn=)`` — builds a :class:`StructuredGrid`, its :class:`~feax.experimental.NarrowBandCMG`, the always-active ``keep`` mask, and ``load_fn(cmg, levels) -&gt; b`` at ANY resolution. Loads and supports must be placed by PHYSICAL location so every level is the same problem discretized differently.
 - **dims** (*(nx, ny, nz)          finest resolution.*)
 - **n_levels** (*int               number of resolutions (2 = one coarse + fine).*)
 - **coarse_iter** (*int, optional  iters per non-final level (default max(10, n_iter//2)).*)
-- **update** (*&quot;oc&quot; | &quot;mma&quot;        density update per level: :func:``0*): or :func:``1 (MMA state is                          re-initialised at every level; only the density                          is carried across resolutions).
+- **update** (*&quot;oc&quot; | &quot;mma&quot;        density update per level: :func:``0*): or :func:``1 (MMA state is                          re-initialized at every level; only the density                          is carried across resolutions).
 
 
 #### create\_sensitivity\_filter
@@ -216,7 +216,7 @@ Narrow-band-native sensitivity filter (88-line ``ft=1``) for a StructuredGrid.
 Unlike the Helmholtz / density filters above (node-based, mesh-based, and not
 designed for a cell-based moving band), this one is CELL-based and O(band): for
 each active cell it averages the sensitivity over its in-radius ACTIVE
-neighbours using cone weights, addressing neighbours by grid arithmetic +
+neighbors using cone weights, addressing neighbors by grid arithmetic +
 ``searchsorted`` into the active set — no full-grid array, so it follows the
 moving band. Intended for the analytic-sensitivity + OC workflow (it modifies
 the sensitivity heuristically; it is not a differentiable design transform —
@@ -227,7 +227,7 @@ over the active band cells), computing
 
     dc_filt_e = Σ_n w_en ρ_n dc_n / ( Hs_e · max(1e-3, ρ_e) )
 
-with Hs_e summed over all IN-GRID neighbours (active or void).
+with Hs_e summed over all IN-GRID neighbors (active or void).
 
 #### create\_sensitivity\_filter\_dense
 

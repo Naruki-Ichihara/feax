@@ -81,7 +81,7 @@ XLA_PYTHON_CLIENT_PREALLOCATE=false python examples/coupling/xlb_feax_flap/coupl
 Without `--serve`, both APIs load into the driver's own process. With `--serve`, each one runs
 in its own `tesseract-runtime serve` process and is called over HTTP, as it would be from a
 container. Building the containers with `tesseract build` needs a `tesseract_config.yaml` and
-the requirements in each folder as well; this example has not been containerised.
+the requirements in each folder as well; this example has not been containerized.
 
 The driver.
 

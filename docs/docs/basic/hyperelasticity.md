@@ -38,7 +38,7 @@ import os
 
 # Box geometry
 Lx, Ly, Lz = 5., 1., 1.
-mesh_size   = 0.1
+mesh_size   = 0.05
 
 # Cross-section centroid of the right face (used in torsional traction)
 y_c = Ly / 2.
@@ -52,11 +52,13 @@ T = 20.
 
 FEAX leverages JAX's automatic differentiation to compute stress from energy. Define the energy function and let JAX compute $\mathbf{P} = \partial \psi / \partial \mathbf{F}$.
 
-The torsional traction on the right face is tangential in the yz-plane, creating a torque about the x-axis:
+The torsional traction on the right face is tangential in the yz-plane, creating a torque about the x-axis. The surface map below returns
 
 $$
-t_y = -T(z - z_c), \quad t_z = T(y - y_c)
+t_y = -T(z - z_c), \quad t_z = T(y - y_c),
 $$
+
+FEAX adds the surface map to the residual, so the traction actually applied is $-\mathbf{t}$: the torque turns the face in the opposite sense to $\mathbf{t}$, and flips with the sign of $T$.
 
 ```python
 class HyperElasticityFeax(fe.problem.Problem):
@@ -76,7 +78,7 @@ class HyperElasticityFeax(fe.problem.Problem):
         return psi
 
     def get_surface_maps(self):
-        def traction_map(u_grad, surface_quad_point, traction_magnitude):
+        def traction_map(u, surface_quad_point, traction_magnitude):
             # Torsional traction about x-axis: tangential in yz-plane
             y = surface_quad_point[1]
             z = surface_quad_point[2]
@@ -116,8 +118,11 @@ traced_params = fe.TracedParams(
 
 bc = bc_config.create_bc(feax_problem)
 
+ts = fe.TracedStructure.from_problem(feax_problem)
+
 solver_options = fe.DirectSolverOptions()
-solver = fe.create_solver(feax_problem, bc, solver_options, traced_params=traced_params)
+solver = fe.create_solver(feax_problem, bc, solver_options,
+                          traced_params=traced_params, traced_structure=ts)
 ```
 
 The default `linear=False` runs Newton's method for the nonlinear problem.
@@ -126,7 +131,7 @@ The default `linear=False` runs Newton's method for the nonlinear problem.
 
 ```python
 def solve_fn(iv):
-    sol = solver(iv, fe.zero_like_initial_guess(feax_problem, bc))
+    sol = solver(iv, fe.zero_like_initial_guess(feax_problem, bc), traced_structure=ts)
     return sol
 
 sol = solve_fn(traced_params)

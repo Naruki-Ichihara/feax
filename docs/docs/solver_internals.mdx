@@ -14,7 +14,7 @@ operator — as FEAX actually implements them.
 All three solve the same assembled system $A\mathbf{u}=\mathbf{b}$ coming from the FEM
 residual, but they differ in **what is precomputed before the matrix values are known**
 and **what runs on every solve**. That single distinction explains their scaling,
-memory, and JIT behaviour (see the [Benchmarks](./benchmarks.mdx)).
+memory, and JIT behavior (see the [Benchmarks](./benchmarks.mdx)).
 
 ---
 
@@ -26,7 +26,7 @@ tangent into a deduplicated CSR matrix (`create_J_bc_csr_*` in
 On GPU, `DirectSolverOptions` resolves to `cudss`, and `detect_matrix_property` tags the
 matrix as **SPD**, **SYMMETRIC**, or **GENERAL** so cuDSS picks Cholesky / LDLᵀ / LU.
 
-**The engine.** cuDSS is wrapped by [spineax](https://github.com/) as JAX **FFI custom
+**The engine.** cuDSS is wrapped by [spineax](https://github.com/Naruki-Ichihara/spineax) as JAX **FFI custom
 calls**, and a sparse direct solve runs in three phases:
 
 ```text
@@ -87,8 +87,8 @@ One V-cycle is:
 Every operator ($A_\ell, R, P, D^{-1}$) is a **fixed sparse array**, so the whole cycle is
 a static sequence of SpMVs — no host callback, no dynamic shapes. XLA fuses it across
 levels, which is why AMG's per-solve cost is low and its `eager → jit` speedup is large.
-(Undamped Jacobi diverges on elasticity, so FEAX defaults to a damped sweep,
-$\omega=0.67$.)
+(Undamped Jacobi diverges on elasticity, so FEAX defaults to a damped sweep:
+$\omega = 4/3$ divided by the spectral radius of $D^{-1}A_\ell$ on each level, PyAMG's default.)
 
 **Wiring.** `fe.amg(problem, bc, tp, fe.AMGOptions(...))` assembles the sample Jacobian
 and builds the V-cycle; the result is an `AMGPreconditioner` — a pytree callable
@@ -108,7 +108,7 @@ direct factorization as the problem grows.
 
 ## 3. Geometric MG — grid-native and fully matrix-free (`NarrowBandCMG`)
 
-For domains on a structured voxel grid, `fe.experimental.NarrowBandCMG`
+For domains on a structured voxel grid, `feax.experimental.NarrowBandCMG`
 ([`experimental/cmg.py`](./api/reference/feax/experimental/cmg.md)) is a multigrid-preconditioned CG
 (MGPCG) that takes its transfers and smoothers **from the grid geometry itself** — no
 algebraic setup, and nothing is ever assembled.
@@ -117,8 +117,8 @@ algebraic setup, and nothing is ever assembled.
   by every voxel; the per-cell material is a SIMP scaling $E = E_{\mathrm{min}} + \rho^p(E_0-E_{\mathrm{min}})$.
   The action $K\mathbf{u}$ is a gather → local `KE @ u_e` → scatter over active cells — cost
   and memory are **O(active band)**, not O(domain).
-- **Smoother.** An 8-colour block Gauss–Seidel over 3×3 node blocks (the node-diagonal
-  blocks are inverted once); colouring makes each sweep embarrassingly parallel.
+- **Smoother.** An 8-color block Gauss–Seidel over 3×3 node blocks (the node-diagonal
+  blocks are inverted once); coloring makes each sweep embarrassingly parallel.
 - **Transfers.** Trilinear **prolongation** $P$ and full-weighting **restriction**
   $P^\mathsf{T}$ built on the compact active set; coarse dimensions are ceil-halved so odd
   sizes still coarsen.
@@ -126,7 +126,7 @@ algebraic setup, and nothing is ever assembled.
   The **coarsest** level is closed by cuDSS (via spineax) or, dependency-free, a matrix-free
   block-Jacobi Krylov solve — chosen by the `solver_options` you pass to `create_solver`.
 
-Because the structure (colours, transfers, coarse pattern) is fixed while the values
+Because the structure (colors, transfers, coarse pattern) is fixed while the values
 ($K(\rho)$, the coarse factors) are JAX functions of $\rho$, the whole MGPCG is
 differentiable by implicit-diff `custom_vjp` ($K(\rho)\mathbf{u}=\mathbf{b}$). The
 O(band) memory is what makes giga-voxel narrow-band topology optimization feasible where an
@@ -142,7 +142,7 @@ setup beyond the cheap grid transfers; the coarsest solve is the only dense-ish 
 | | **cuDSS direct** | **AMG** | **GMG (`NarrowBandCMG`)** |
 | --- | --- | --- | --- |
 | Operator | assembled CSR | assembled CSR (hierarchy) + matrix-free outer | fully matrix-free |
-| Precomputed once | symbolic analysis | multigrid hierarchy + near-null-space | grid transfers / colouring |
+| Precomputed once | symbolic analysis | multigrid hierarchy + near-null-space | grid transfers / coloring |
 | Per solve | numeric factorization + triangular solve | few matrix-free Krylov iters (fixed V-cycle) | MGPCG V-cycles |
 | Accuracy | exact (round-off) | approximate (`tol`) | approximate (`tol`) |
 | Memory | high (3D fill) | moderate (coarse operators) | **O(active band)** |

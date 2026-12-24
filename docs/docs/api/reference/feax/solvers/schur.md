@@ -9,7 +9,7 @@ A prolongation with global columns (the macroscopic strains of
 :func:`feax.flat.pbc.prolongation_matrix_from_node_pairs`) couples each such
 unknown to every node: ``PᵀJP`` gets a handful of dense rows and columns. An
 AMG hierarchy built on that operator aggregates through them and coarsens
-badly (on a 123k-unknown periodic fibre cell: operator complexity 4.2 and 260
+badly (on a 123k-unknown periodic fiber cell: operator complexity 4.2 and 260
 GMRES iterations, against 1.6 and 60 for the nodal block alone).
 
 :class:`BlockSplit` orders the unknowns as nodal ``p`` and global ``g`` and

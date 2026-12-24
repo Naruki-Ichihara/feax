@@ -9,10 +9,10 @@ experimental.
 A port of the core of Knöppel, Crane, Pinkall &amp; Schröder, *Stripe Patterns on
 Surfaces* (ACM TOG 2015; code: Keenan Crane&#x27;s ``StripePatterns``) to flat 2D
 ``TRI3`` meshes.  Given a nodal *line field* (a direction defined up to sign,
-e.g. the filament / fibre orientation of a 3D print) and a frequency, it
+e.g. the filament / fiber orientation of a 3D print) and a frequency, it
 computes a phase ``α`` whose iso-lines ``α = 2πk`` are evenly spaced stripes
 running **along** the field.  The stripes are the print paths; the zeros of
-``sin α`` are the boundaries between neighbouring filaments.
+``sin α`` are the boundaries between neighboring filaments.
 
 On a flat domain the tangent spaces share one global frame, so the parallel
 transport of the original algorithm is the identity and the method reduces to:
@@ -40,13 +40,13 @@ Usage
     from feax.experimental.stripe import StripePattern
 
     sp = StripePattern.compute(mesh, angle, frequency=2 * np.pi / spacing)
-    s = sp.scalar()                 # nodal cos α   (1 on stripe centre lines)
+    s = sp.scalar()                 # nodal cos α   (1 on stripe center lines)
     phi = sp.level_set()            # nodal sin α   (0 on the filament boundaries) — orientable fields
     a = sp.phase(face_ids, bary)    # exact phase anywhere, branch points included
     sp.save_vtu(&quot;stripes.vtu&quot;)
 
-``smooth_line_field`` regularises a noisy field (e.g. principal stress
-directions of a topology-optimised part) before computing the pattern.
+``smooth_line_field`` regularizes a noisy field (e.g. principal stress
+directions of a topology-optimized part) before computing the pattern.
 
 :class:``2 is the same algorithm as a JAX function
 ``psi(angle, frequency)`` with gradients: the matrix assembly is traced, the
@@ -54,7 +54,7 @@ eigenvector is computed by scipy inside a ``pure_callback`` and its VJP comes
 from the implicit function theorem (one sparse solve of the bordered
 eigen-system per backward pass).  It turns the chain *field angle → stripes →
 interface level set → XFEM solve* into one differentiable pipeline, i.e. the
-print path becomes an optimisation variable.
+print path becomes an optimization variable.
 
 Limitations: planar ``TRI3`` meshes; the eigenvector is only differentiable
 where the smallest eigenvalue is simple (after fixing the global phase, which
@@ -88,7 +88,7 @@ def smooth_line_field(mesh: Mesh, angle, t: float) -> onp.ndarray
 Smooth a nodal line field by one implicit step of the 2-vector
 Dirichlet flow: ``(L + M/t) z = M z0`` with ``z = e^{`2iφ`}`` (cotan
 Laplacian ``L``, lumped mass ``M``).  Larger ``t`` smooths more; the
-result is re-normalised and returned as an angle in ``[0, π)``.
+result is re-normalized and returned as an angle in ``[0, π)``.
 
 ## StripePattern Objects
 
@@ -105,7 +105,7 @@ Attributes
 - **angle** (*(N,)*): The nodal line-field angle used.
 - **frequency** (*float or (N,) array*): ``λ``: stripe phase advance per unit length (spacing ``2π/λ``).
 - **psi** (*(N,) complex*): Unit complex field ``e^{`iα`}`` at the nodes.
-- **psi_raw** (*(N,) complex*): The eigenvector before the per-node normalisation: smooth through the branch points (where it vanishes), hence the better level set.
+- **psi_raw** (*(N,) complex*): The eigenvector before the per-node normalization: smooth through the branch points (where it vanishes), hence the better level set.
 - **corner_phase** (*(F, 3)*): Unwrapped phase at the three corners of each triangle (consistent within the triangle; triangles are independent &quot;islands&quot;).
 - **zero_index** (*(F,)*): Turning number of the phase around each triangle: a stripe starts or ends in triangles with ``zero_index != 0``.
 - **field_index** (*(F,)*): Index of the input line field in each triangle (singularities).
@@ -161,7 +161,7 @@ Wrapped nodal phase ``α_i = arg ψ_i`` in (−π, π].
 def scalar() -> onp.ndarray
 ```
 
-Nodal ``cos α``: 1 on the stripe centre lines, −1 half-way between.
+Nodal ``cos α``: 1 on the stripe center lines, −1 half-way between.
 Well defined for any line field (invariant under ``α → −α``).
 
 #### level\_set
@@ -177,14 +177,14 @@ Requires an orientable field: across a sheet crossing the sign of
 
 ``raw=True`` returns ``Im ψ_raw`` instead (``|ψ| sin α``): the same
 zero set, but smooth through the stripe branch points, where the
-normalised phase is undefined — use it when the pattern has
+normalized phase is undefined — use it when the pattern has
 ``zero_index != 0`` triangles and the level set feeds an interface
 model.
 
 ``shift`` (radians) moves the interfaces to ``α = shift + kπ``: the
 level set is ``Im(ψ e^{`−i shift`}) = |ψ| sin(α − shift)``.  Note the
 zero set has period π, so ``shift = π`` gives the same interfaces;
-``shift = π/2`` moves them from the stripe centre lines (``cos α = ±1``)
+``shift = π/2`` moves them from the stripe center lines (``cos α = ±1``)
 to the stripe edges (``cos α = 0``).
 
 #### phase
@@ -204,7 +204,7 @@ def stripes_at(face_ids, bary, duty: float = 0.5) -> onp.ndarray
 ```
 
 Binary filament mask at points: 1 where ``cos α ≥ cos(π duty)``
-(a stripe of relative width ``duty`` around each centre line).
+(a stripe of relative width ``duty`` around each center line).
 
 #### save\_vtu
 
@@ -230,7 +230,7 @@ Stripe pattern as a differentiable JAX function of the field and frequency.
 ``jax.grad`` works through it:
 
 * the edge phase advances ``ω``, the matrix entries ``a = w cos ω``,
-  ``b = w sin ω`` and the final per-node normalisation are ordinary JAX;
+  ``b = w sin ω`` and the final per-node normalization are ordinary JAX;
 * the smallest generalized eigenvector ``g`` of ``(A(a, b), M)`` is a
   ``custom_vjp`` primitive: forward with ``scipy.sparse.linalg.eigsh`` in a
   ``pure_callback``; backward by the adjoint of the eigen-equation

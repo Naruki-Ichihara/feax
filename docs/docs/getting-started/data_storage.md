@@ -1,6 +1,6 @@
 # Data Storage Formats
 
-feax keeps every array in a small set of explicit storage formats. Knowing them makes the whole library legible: solvers, `TracedParams`, and post-processing all move data between these few layouts, and most "shape errors" are just a mismatch between two of them.
+FEAX keeps every array in a small set of explicit storage formats. Knowing them makes the whole library legible: solvers, `TracedParams`, and post-processing all move data between these few layouts, and most "shape errors" are just a mismatch between two of them.
 
 | Format | What it stores | Memory |
 |---|---|---|
@@ -95,7 +95,7 @@ J.shape     # (num_rows, num_cols), static
 
 ## `TracedParams` variable layouts
 
-Material and load fields ride in `TracedParams`, and feax classifies each **volume variable by its global shape** — this is a storage convention, resolved statically at trace time:
+Material and load fields ride in `TracedParams`, and FEAX classifies each **volume variable by its global shape** — this is a storage convention, resolved statically at trace time:
 
 | Shape | Kind | Delivered to your material map as |
 |---|---|---|
@@ -114,6 +114,6 @@ Surface variables (`surface_vars`) are grouped per boundary in `location_fns` or
 
 ## Choosing a domain representation
 
-- **Unstructured geometry, moderate size** → `Mesh` everywhere; this is the default feax workflow.
+- **Unstructured geometry, moderate size** → `Mesh` everywhere; this is the default FEAX workflow.
 - **Voxel domains or very high resolution** → `StructuredGrid` (+ `SparseDesign` for the design field), materializing sub-meshes only through `NarrowBand`; solve with cuDSS or the [GMG solver](./solver.md#geometric-multigrid-gmg--narrowbandcmg).
 - **Both**: `StructuredGrid.fit` + `voxelize_mesh` embed an unstructured mesh into a grid, which is how narrow-band methods host arbitrary geometries — see the [Narrow-Band & Giga-Voxel tutorial](../advanced/narrowband_topology_optimization.md).

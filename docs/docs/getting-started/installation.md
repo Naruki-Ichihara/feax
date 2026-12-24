@@ -90,7 +90,7 @@ pip install -e ".[all,dev]"
 
 ### scikit-sparse (Optional)
 
-The `cholmod` and `umfpack` direct solvers wrap [scikit-sparse](https://github.com/scikit-sparse/scikit-sparse), which compiles against the SuiteSparse C library. Without it, `DirectSolverOptions()` (auto) falls back to JAX's `spsolve` on CPU or `cudss` on GPU — no functionality is lost for typical use.
+The `cholmod` and `umfpack` direct solvers wrap [scikit-sparse](https://github.com/scikit-sparse/scikit-sparse), which compiles against the SuiteSparse C library. Without it, `DirectSolverOptions()` (auto) falls back to SciPy's `spsolve` (through a host callback) on CPU or `cudss` on GPU — no functionality is lost for typical use.
 
 To enable `cholmod` / `umfpack`, install the system library first, then the extra:
 
@@ -112,34 +112,27 @@ pip install "feax[cuda13]"
 The extra brings the cuDSS and cuSPARSE runtime wheels and `equinox`; cuBLAS,
 cuDNN and the CUDA runtime come with `jax[cuda13]` itself.
 
-The cuDSS direct solver also needs the `spineax` package. Install it **after**
-feax and with `--no-deps`, so it does not pull in (and reinstall) `jax[cuda13]`
-/ NumPy over the versions your environment already has:
+The cuDSS direct solver also needs the `spineax` package, built from
+[the fork](https://github.com/Naruki-Ichihara/spineax) on every architecture.
+Install it **after** FEAX and with `--no-deps`, so it does not pull in (and
+reinstall) `jax[cuda13]` / NumPy over the versions your environment already has;
+the build tools come with `feax[cuda13]`:
 
 ```bash
-pip install --no-deps lineax spineax
+pip install --no-deps lineax
+pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihara/spineax.git
 ```
 
 `lineax` is spineax's only pure-Python dependency not already provided by
-`feax[cuda13]`. Installing spineax *without* `--no-deps` reinstalls `jax[cuda13]`
-and upgrades NumPy, which breaks any environment that must keep its existing
-JAX (e.g. Docker's NVCR base).
+`feax[cuda13]`. The build takes seconds and also gives cuDSS's multi-GPU mode
+(`CUDSSOptions(devices=...)`; see
+[Scale: one direct solve on several GPUs](../examples/multi_gpu_direct.md)).
 
-> **Note:** The official PyPI release ships an **x86_64-only** wheel. On other
-> architectures (e.g. `aarch64` / GB10), build from source instead (still
-> `--no-deps`; the build tools are part of `feax[cuda13]`):
->
-> ```bash
-> pip install --no-deps lineax
-> pip install --no-build-isolation --no-deps git+https://github.com/johnviljoen/spineax.git
-> ```
->
-> The Docker image does this automatically (official wheel on x86_64, source
-> build on other arches).
->
-> For cuDSS's multi-GPU mode (`CUDSSOptions(devices=...)`), build spineax from
-> `git+https://github.com/Naruki-Ichihara/spineax.git` the same way; see
-> [Scale: one direct solve on several GPUs](../examples/multi_gpu_direct.md).
+> **Note:** Do not use the `spineax` wheel on PyPI (0.0.5): it is built without the
+> `pbatch_solve` module FEAX's cuDSS path needs, and `solver='auto'` then finds no
+> direct solver (`No direct solver backend is available`). Installing spineax
+> *without* `--no-deps` reinstalls `jax[cuda13]` and upgrades NumPy, which breaks any
+> environment that must keep its existing JAX (e.g. Docker's NVCR base).
 
 ## Docker
 
@@ -251,7 +244,7 @@ print(f"JAX 64-bit enabled: {jax.config.jax_enable_x64}")
 Expected output (versions will differ):
 ```
 JAX version: 0.11.x
-FEAX version: 1.0.1
+FEAX version: 1.1.0
 JAX devices: [CpuDevice(id=0)] or [CudaDevice(id=0)]
 JAX 64-bit enabled: True
 ```

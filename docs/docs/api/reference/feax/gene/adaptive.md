@@ -15,7 +15,7 @@ Two entry points:
 - ``adaptive_mesh`` — general-purpose; accepts any geometry
   (STEP/BREP file or a Gmsh model-builder callable).
 - ``adaptive_box_mesh`` — convenience wrapper for axis-aligned boxes
-  with optional periodic face meshing (for unit-cell homogenisation).
+  with optional periodic face meshing (for unit-cell homogenization).
 
 #### interpolate\_field
 
@@ -53,10 +53,10 @@ ValueError
 def gradient_refinement(rho, mesh)
 ```
 
-Compute normalised gradient magnitude as a refinement field.
+Compute normalized gradient magnitude as a refinement field.
 
 Uses TET4 shape functions (constant gradient per element), then
-averages to nodes and normalises to [0, 1].
+averages to nodes and normalizes to [0, 1].
 
 Parameters
 ----------
@@ -67,7 +67,7 @@ Parameters
 Returns
 -------
 ndarray, shape (num_nodes,)
-    Normalised gradient magnitude in [0, 1], suitable for use as
+    Normalized gradient magnitude in [0, 1], suitable for use as
     ``refinement_field`` in :func:`adaptive_mesh`.
 
 Raises
@@ -139,7 +139,7 @@ def adaptive_box_mesh(size: Union[float, Tuple[float, float, float]],
 Generate adaptive TET4 box mesh (with optional periodic faces).
 
 Convenience wrapper around :func:`adaptive_mesh` for axis-aligned
-boxes.  Adds periodic face meshing for unit-cell homogenisation and
+boxes.  Adds periodic face meshing for unit-cell homogenization and
 optional node-count tuning.
 
 Parameters

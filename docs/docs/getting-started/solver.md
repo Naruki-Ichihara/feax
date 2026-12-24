@@ -48,7 +48,7 @@ This page focuses on **configuring** the solvers and **choosing** between them. 
 The distinction is the operator representation:
 
 - **Direct** solvers need the matrix entries (to factorize), so the Jacobian is assembled straight into a deduplicated CSR matrix.
-- **Krylov** solvers need only a matrix–vector product, so FEAX never assembles the Jacobian for the iteration itself — the tangent action `J · v` is a forward-mode `jax.jvp` of the residual. This keeps memory low (no element Jacobian is ever materialized). A preconditioner that needs matrix entries (`fe.jacobi()`, `fe.amg(...)`) asks the solve's operator for them, and the assembly happens on demand — once per solve for the Jacobi diagonal, once at setup for the AMG hierarchy.
+- **Krylov** solvers need only a matrix–vector product. By default the tangent action `J · v` is a forward-mode `jax.jvp` of the residual, so no Jacobian is materialized for the iteration and memory stays low. When a preconditioner has assembled the matrix values anyway, the iteration multiplies with them instead, which is faster; `KrylovSolverOptions(operator=...)` chooses: `"auto"` (the default: assembled values when they exist, else matrix-free), `"matfree"` or `"assembled"`. A preconditioner that needs matrix entries (`fe.jacobi()`, `fe.amg(...)`) asks the solve's operator for them, and the assembly happens on demand — once per solve for the Jacobi diagonal, once at setup for the AMG hierarchy.
 - **AMG** is a *preconditioner* of that Krylov solve, not a third solver: a smoothed-aggregation multigrid hierarchy built (on the host, via PyAMG) from an *assembled* sample Jacobian and run on the GPU through AMJax; the outer Krylov applies the current operator. Its near-linear scaling makes it the fastest option for large scalar-elliptic systems, where it overtakes a direct factorization as the problem grows.
 
 ### Direct Solvers
@@ -73,7 +73,7 @@ When `symmetric_elimination=False` is used, the Jacobian becomes non-symmetric (
 
 #### Factorization reuse (`reuse_factorization`)
 
-`DirectSolverOptions(reuse_factorization=True)` (cuDSS only, **off by default**) keeps the cuDSS factorization alive after the forward solve and reuses it instead of factorizing again, in two situations:
+`DirectSolverOptions(reuse_factorization=True)` (cuDSS only, linear solves with `linear=True`, **off by default**) keeps the cuDSS factorization alive after the forward solve and reuses it instead of factorizing again, in two situations:
 
 - **Forward + adjoint (gradients).** The adjoint solves `Jᵀλ = v`. For a symmetric operator `J = Jᵀ`, so `λ = J⁻¹v` reuses the forward factors — one factorization per `value_and_grad` instead of two.
 - **Multiple right-hand sides under `jax.vmap`.** A batch of load cases sharing the same matrix is factorized once and solved as a single multi-RHS cuDSS solve — see [Factorize once, solve many](#factorize-once-solve-many-reuse_factorization).
@@ -91,10 +91,10 @@ Reuse substitutes `J⁻¹` for `J⁻ᵀ` in the adjoint, which is exact **only**
 :::
 
 :::caution Memory: reused factors stay resident
-A reused factorization (LU/Cholesky fill-in, plus device copies of the matrix) is held in a process-global cache (`SPINEAX_FACTOR_CACHE` entries, default 8) rather than freed after the solve. For large 3D problems the factors can be several GB; on unified-memory devices (e.g. GB10) this can trigger OOM. If memory is the binding constraint, keep `reuse_factorization=False` so each solve frees its factors immediately, or shrink the cache.
+A reused factorization (LU/Cholesky fill-in, plus device copies of the matrix) is held in a process-global cache (`SPINEAX_FACTOR_CACHE` entries; `import feax` sets it to 1 unless it is already set, spineax's own default being 8) rather than freed after the solve. For large 3D problems the factors can be several GB; on unified-memory devices (e.g. GB10) this can trigger OOM. If memory is the binding constraint, keep `reuse_factorization=False` so each solve frees its factors immediately, or keep the cache small.
 :::
 
-Leave it **off** (the default) for: single forward solves with no gradient (nothing to reuse), non-symmetric or uncertain-symmetry operators, memory-tight large problems, and pipelines that interleave many distinct factorizations (a token whose factorization has been evicted from the cache raises at solve time). Turn it **on** when the operator is genuinely symmetric/SPD, you take gradients or `vmap` over many load cases, and the factors fit in memory.
+Leave it **off** (the default) for: single forward solves with no gradient (nothing to reuse), non-symmetric or uncertain-symmetry operators, memory-tight large problems, and pipelines that interleave many distinct factorizations (a token whose factorization has been evicted from the cache is factorized again at solve time, which costs a full factorization). Turn it **on** when the operator is genuinely symmetric/SPD, you take gradients or `vmap` over many load cases, and the factors fit in memory.
 
 ### Krylov Solvers
 
@@ -217,7 +217,7 @@ AMG is never chosen by auto-selection — it must be requested explicitly with `
 
 ### Geometric Multigrid (GMG) — `NarrowBandCMG`
 
-For domains that live on a **structured voxel grid** (a [`StructuredGrid`](./data_storage.md#structuredgrid--the-implicit-voxel-grid)), feax provides a matrix-free geometric multigrid solver, `feax.experimental.NarrowBandCMG`. Unlike the options above it is not a `solver_options` route through `create_solver` — it is a dedicated solver class that exploits the grid structure directly: transfers and smoothers come from grid coarsening (no algebraic setup), every level is matrix-free, and the cost and memory are **O(active band)**, not O(domain). It handles any *linear, symmetric positive definite* law on HEX8 voxels with any number of DOFs per node: the constitutive law is a `Material` — `ScalarMaterial` (one reference element matrix times a per-cell scalar, e.g. SIMP elasticity or conduction) or `KernelMaterial` (built from a feax `Problem`'s `tensor_map`, e.g. anisotropic elasticity).
+For domains that live on a **structured voxel grid** (a [`StructuredGrid`](./data_storage.md#structuredgrid--the-implicit-voxel-grid)), FEAX provides a matrix-free geometric multigrid solver, `feax.experimental.NarrowBandCMG`. Unlike the options above it is not a `solver_options` route through `create_solver` — it is a dedicated solver class that exploits the grid structure directly: transfers and smoothers come from grid coarsening (no algebraic setup), every level is matrix-free, and the cost and memory are **O(active band)**, not O(domain). It handles any *linear, symmetric positive definite* law on HEX8 voxels with any number of DOFs per node: the constitutive law is a `Material` — `ScalarMaterial` (one reference element matrix times a per-cell scalar, e.g. SIMP elasticity or conduction) or `KernelMaterial` (built from a FEAX `Problem`'s `tensor_map`, e.g. anisotropic elasticity).
 
 ```python
 from feax.experimental import NarrowBandCMG
@@ -395,7 +395,7 @@ fe.NewtonOptions(
 )
 ```
 
-`raise_on_line_search_failure=True` raises `NewtonLineSearchError` when Armijo backtracking exhausts `line_search_max_backtracks` without a descent step (effectively `α → 0`). A failed line search almost always signals an inconsistent Jacobian or a bad linear solve, so failing loudly is the safer default; set it to `False` to let the iteration continue with the best step found.
+`raise_on_line_search_failure=True` raises `NewtonLineSearchError` when Armijo backtracking exhausts `line_search_max_backtracks` without a descent step (effectively `α → 0`). A failed line search almost always signals an inconsistent Jacobian or a bad linear solve, so failing loudly is the safer default; with `False`, the Newton loop stops at that iterate and returns it unconverged. Under `jax.jit` or `jax.vmap` there is no exception either way: the loop stops in the same way.
 
 ## Boundary Condition Elimination: `symmetric_elimination`
 
@@ -497,7 +497,7 @@ solver = fe.create_solver(problem, bc,
     linear=False)
 ```
 
-With `KrylovSolverOptions` this runs a **hybrid matrix-free Newton–Krylov** iteration: FEAX assembles the bulk Jacobian (a CSR matrix, which also supplies a Jacobi preconditioner), while the extra term's tangent is applied matrix-free via `jax.jvp`. The combined operator is
+With `KrylovSolverOptions` this runs a **hybrid matrix-free Newton–Krylov** iteration: FEAX assembles the bulk Jacobian (a CSR matrix, which a `preconditioner=` such as `fe.jacobi()` can use; without one the Krylov solve is unpreconditioned), while the extra term's tangent is applied matrix-free via `jax.jvp`. The combined operator is
 
 $$
 \mathbf{J}_\text{total} \cdot \mathbf{v} = \mathbf{J}_\text{bulk} \cdot \mathbf{v} + \mathrm{jvp}(\text{extra\_residual},\, \mathbf{u},\, \mathbf{v}).
@@ -538,7 +538,7 @@ Do not combine `matrix_view='UPPER'` with `symmetric_elimination=False`, as the 
 
 ## Composing with `jax.jit`, `jax.vmap`, and `jax.grad`
 
-Every solver path — linear, Newton, reduced, and hybrid — is built around a `custom_vjp` and composes with all three JAX transformations. The Newton forward pass is a traced `jax.lax.while_loop` (one Newton step per loop body) that vmaps natively as a batched while-loop, so data-dependent convergence and line search remain compatible with tracing.
+Every solver path is built around a `custom_vjp`, so `jax.grad` works on all of them. The linear, Newton and reduced paths also compose with `jax.jit` and `jax.vmap`. Two paths run eagerly on the host and do not: `extra_residual_fn` (the hybrid Newton–Krylov and the direct path with an extra residual), and an AMG preconditioner that rebuilds (`rebuild_every != 0`). The Newton forward pass is a traced `jax.lax.while_loop` (one Newton step per loop body) that vmaps natively as a batched while-loop, so data-dependent convergence and line search remain compatible with tracing.
 
 ```python
 @jax.jit
@@ -550,7 +550,7 @@ sol = solve(iv, bc.bc_vals)  # first call triggers compilation
 
 ### Batched solves with `jax.vmap`
 
-`jax.vmap` batches a solve over different boundary-condition values, material parameters, or loads in one vectorized call. All solver paths support it.
+`jax.vmap` batches a solve over different boundary-condition values, material parameters, or loads in one vectorized call. The linear, Newton and reduced paths support it (not the eager paths above).
 
 ```python
 import jax

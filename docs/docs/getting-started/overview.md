@@ -64,10 +64,11 @@ problem = MyProblem(
 | Element | Type string | Dimension | Nodes |
 |---|---|---|---|
 | Hexahedron (linear) | `HEX8` | 3D | 8 |
-| Hexahedron (quadratic) | `HEX27` | 3D | 27 |
+| Hexahedron (quadratic, serendipity) | `HEX20` | 3D | 20 |
 | Tetrahedron (linear) | `TET4` | 3D | 4 |
 | Tetrahedron (quadratic) | `TET10` | 3D | 10 |
 | Quadrilateral (linear) | `QUAD4` | 2D | 4 |
+| Quadrilateral (quadratic, serendipity) | `QUAD8` | 2D | 8 |
 | Quadrilateral (quadratic) | `QUAD9` | 2D | 9 |
 | Triangle (linear) | `TRI3` | 2D | 3 |
 | Triangle (quadratic) | `TRI6` | 2D | 6 |
@@ -79,7 +80,7 @@ Override these methods to define the constitutive law and loading:
 | Method | Signature | Use case |
 |---|---|---|
 | `get_tensor_map()` | `(u_grad, *iv) → σ` | Stress tensor from displacement gradient |
-| `get_energy_density()` | `(u_grad) → scalar` | Strain energy density (stress derived via `jax.grad`) |
+| `get_energy_density()` | `(u_grad, *iv) → scalar` | Strain energy density (stress derived via `jax.grad`) |
 | `get_mass_map()` | `(u, x, *iv) → f` | Body forces / reaction terms (no gradient) |
 | `get_surface_maps()` | `(u, x, *iv) → t` | Surface tractions (Neumann BCs) |
 | `get_weak_form()` | `(vals, grads, x, *iv) → (mass, grad)` | Multi-variable coupled physics |
@@ -88,6 +89,8 @@ Override these methods to define the constitutive law and loading:
 | `custom_init(*args)` | — | Custom setup using `additional_info` |
 
 The `*iv` arguments are internal variables (volume or surface), passed automatically by the assembler.
+
+Sign of surface maps: FEAX adds the surface map to the residual, so a returned vector $\mathbf{t}$ acts as the applied traction $-\mathbf{t}$ (the same holds for `get_mass_map`: a body force $\mathbf{f}$ is returned as $-\mathbf{f}$).
 
 ### Single-Variable Problems
 
@@ -268,7 +271,7 @@ R = ...  # (num_nodes, vec) element residual
 return jax.flatten_util.ravel_pytree(R)[0]
 ```
 
-The global stiffness matrix (Jacobian) is assembled automatically via `jax.jacrev` on the kernel, so no manual linearisation is required.
+The global stiffness matrix (Jacobian) is assembled automatically by forward-mode differentiation (`jax.jacfwd`) of the kernel, so no manual linearization is required.
 
 ##### Accessing nodal data
 
@@ -365,7 +368,7 @@ iv = TracedParams(volume_vars=(cell_nodes,))
 ```
 
 :::note
-`get_universal_kernel()` can coexist with `get_tensor_map()` for single-variable problems: the assembler adds their contributions. For multi-variable problems only `get_universal_kernel()` (or `get_weak_form()`) is used.
+`get_universal_kernel()` is the complete element residual: when it is defined, the assembler does not add `get_tensor_map()`, `get_energy_density()`, `get_mass_map()` or `get_weak_form()`. To add a low-level term on top of the standard physics instead, define `get_extra_kernel()` (same arguments as the universal kernel); its contribution is always added.
 :::
 
 ### Using `additional_info` and `custom_init`
@@ -490,12 +493,12 @@ grads = grad_fn(traced_params)
 
 ### Solver Options
 
-FEAX has two solver-option classes for `fe.create_solver`, and the Krylov one takes its preconditioner as one callable (`preconditioner=`). When `solver_options` is omitted, a direct solver is selected automatically (cuDSS on GPU, cholmod/umfpack/spsolve on CPU). See the [Solver Guide](./solver.md) for the full selection logic.
+FEAX has two solver-option classes for `fe.create_solver`, and the Krylov one takes its preconditioner as one callable (`preconditioner=`). When `solver_options` is omitted, a direct solver is selected automatically (cuDSS on GPU, cholmod/umfpack/spsolve on CPU); with `projection=` (periodic or reduced problems) the default is `KrylovSolverOptions()` instead. See the [Solver Guide](./solver.md) for the full selection logic.
 
 | Solver Options | Method | Operator | Best for |
 |---|---|---|---|
 | `fe.DirectSolverOptions()` | Sparse direct (cuDSS on GPU, cholmod/umfpack/spsolve on CPU) | Assembled CSR | Default; robust when memory permits |
-| `fe.KrylovSolverOptions()` | Iterative (CG/BiCGSTAB/GMRES) | Matrix-free (residual JVP) | Large/memory-bound problems, periodic BCs |
+| `fe.KrylovSolverOptions()` | Iterative (CG/BiCGSTAB/GMRES) | Matrix-free (residual JVP), or the assembled values when a preconditioner assembled them (`operator=`) | Large/memory-bound problems, periodic BCs |
 
 | Preconditioner (`create_solver(preconditioner=...)`) | What it does | Best for |
 |---|---|---|
@@ -522,7 +525,7 @@ solver = fe.create_solver(problem, bc, solver_options=fe.DirectSolverOptions(),
     traced_params=traced_params)
 ```
 
-Both paths compose with `jax.jit`, `jax.vmap`, and `jax.grad`. The Newton forward is a traced `jax.lax.while_loop` — one Newton step per loop body, with no `pure_callback` node — so adaptive convergence and line search jit and vmap natively.
+Both paths compose with `jax.jit`, `jax.vmap`, and `jax.grad` (the `extra_residual_fn` paths below run eagerly: `jax.grad` works, `jax.jit` and `jax.vmap` do not). The Newton forward is a traced `jax.lax.while_loop` — one Newton step per loop body, with no `pure_callback` node — so adaptive convergence and line search jit and vmap natively.
 
 ### Custom Residual Contributions
 
@@ -547,7 +550,7 @@ All solvers share the same signature:
 sol = solver(traced_params, initial_guess)
 ```
 
-This uniform interface enables `jax.jit`, `jax.grad`, and `jax.vmap` to work with any solver path.
+This uniform interface lets `jax.jit`, `jax.grad`, and `jax.vmap` wrap the solver call. Two paths run eagerly on the host and support `jax.grad` only: `extra_residual_fn`, and an AMG preconditioner that rebuilds (`rebuild_every != 0`).
 
 ### `MatrixView` for Symmetric Problems
 
@@ -582,7 +585,7 @@ sols = batched_solve(batched_traced_params)
 **Notes:**
 - Build `fe.TracedStructure.from_problem(problem)` before `create_solver` and pass it to both. Without it, `jax.jit` bakes every mesh-sized array of the `Problem` into the executable as a constant, which inflates compile time and host memory and prevents reuse across problems of the same shape. See the [JIT Transform](../basic/jit_transform.md) tutorial.
 - `jax.grad` is supported (first-order). `jax.hessian` (second-order) is not, because solvers use `custom_vjp` internally.
-- `jax.vmap` works for all solver paths — linear, Newton, and reduced. Batching is over BC **values** and parameters; BC **locations** must be identical within a batch (see the [Solver Guide](./solver.md)).
+- `jax.vmap` works for the linear, Newton, and reduced paths (not for `extra_residual_fn` or a rebuilding AMG preconditioner, which run eagerly). Batching is over BC **values** and parameters; BC **locations** must be identical within a batch (see the [Solver Guide](./solver.md)).
 - `fe.vmap(solver)` batches a linear solver over its `TracedParams` and solves the batch well: load cases on one matrix are one factorization and a multi-RHS solve; designs with one matrix each are a batched CG with one shared factorization (`fe.shared_factor()`), instead of `N` factorizations held at once. See [Batched Solves](../advanced/batched_solves.md).
 
 ## Post-Processing

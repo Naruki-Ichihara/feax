@@ -78,7 +78,7 @@ def orthotropic_in_plane_stiffness(E1: float, E2: float, G12: float,
 
 Plane-stress orthotropic stiffness tensor in *material* axes.
 
-The fibre direction is the local 1-axis. The Voigt matrix is
+The fiber direction is the local 1-axis. The Voigt matrix is
 
 .. code-block:: text
 
@@ -219,7 +219,7 @@ Limits:
 
 The expansion tensor field rotates and decays naturally as ``a_2``
 varies in space, making it suitable for libertas-style continuous
-fibre-orientation optimisation with thermal loading.
+fiber-orientation optimization with thermal loading.
 
 #### rotate\_thermal\_expansion
 

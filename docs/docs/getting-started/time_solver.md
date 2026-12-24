@@ -61,21 +61,24 @@ result = run(HeatPipeline(), mesh, TimeConfig(dt=1e-5, t_end=1e-2))
 
 ### How Backward Euler Works
 
-The transient term (e.g., $\partial T / \partial t$) is discretized as $(T^{n+1} - T^n) / \Delta t$ inside the weak form. The "old" value $T^n$ is passed to the solver as an `TracedParams` entry. FEAX then solves the nonlinear system for $T^{n+1}$.
+The transient term (e.g., $\partial T / \partial t$) is discretized as $(T^{n+1} - T^n) / \Delta t$ in the residual. The "old" value $T^n$ is passed to the solver as a `TracedParams` entry. FEAX then solves the nonlinear system for $T^{n+1}$.
 
-In the Problem class, the weak form receives the old value as an extra argument:
+For a single-variable problem, the transient term goes in `get_mass_map` and the diffusion in `get_tensor_map`; the assembler adds the two. Both receive the old value as an extra argument, interpolated to the quadrature points:
 
 ```python
 class HeatProblem(fe.problem.Problem):
-    def get_weak_form(self):
-        def weak_form(vals, grads, x, T_old):
-            T = vals[0]
-            grad_T = grads[0]
-            R_mass = (T - T_old) / dt      # transient term
-            R_grad = kappa * grad_T         # diffusion
-            return ([R_mass], [R_grad])
-        return weak_form
+    def get_mass_map(self):
+        def mass(T, x, T_old):
+            return (T - T_old) / dt         # transient term
+        return mass
+
+    def get_tensor_map(self):
+        def flux(grad_T, T_old):
+            return kappa * grad_T           # diffusion
+        return flux
 ```
+
+`get_weak_form` is for problems with several variables (see [Cahn-Hilliard](../advanced/cahn_hilliard.md)); for a single-variable problem the assembler does not call it.
 
 The `step()` method is provided automatically:
 
@@ -160,7 +163,7 @@ TimeConfig(
     dt=5e-6,          # time step size
     t_end=2.5e-4,     # final simulation time
     t_start=0.0,      # start time (default 0)
-    save_every=10,     # VTK output interval (steps)
+    save_every=10,     # interval of pipeline.save() calls (steps)
     print_every=1,     # console log interval (steps)
 )
 ```
@@ -174,7 +177,7 @@ result = run(
     pipeline,                # TimePipeline instance
     mesh,                    # fe.mesh.Mesh
     TimeConfig(dt=..., t_end=...),
-    output_dir='data/vtk',   # optional: write VTK + history.csv
+    output_dir='data/vtk',   # optional: history.csv, plus whatever pipeline.save() writes
 )
 ```
 
@@ -182,9 +185,9 @@ result = run(
 
 1. Calls `pipeline.build(mesh)` once
 2. Gets `pipeline.initial_state()`
-3. Saves initial condition (step 0) if `output_dir` is set
+3. Calls `pipeline.save()` for the initial condition (step 0) if `output_dir` is set
 4. Loops: `state = pipeline.step(state, t, dt)` until `t >= t_end`
-5. Calls `pipeline.monitor()` and `pipeline.save()` at configured intervals
+5. Calls `pipeline.monitor()` every step, and `pipeline.save()` every `save_every` steps when `output_dir` is set (the default `save()` writes nothing: override it to write VTK)
 6. Writes `history.csv` with all monitor values
 7. Returns `TimeResult`
 

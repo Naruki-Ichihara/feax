@@ -14,7 +14,7 @@ the through-thickness integral
 
 is evaluated **exactly** regardless of ply count.  The implementation lives
 in ``get_universal_kernel`` — feax handles global assembly and autodiff
-linearisation.
+linearization.
 
 Scope
 -----
@@ -80,7 +80,7 @@ def orthotropic_stiffness_3d(E1: float, E2: float, E3: float, G12: float,
                              nu23: float) -> np.ndarray
 ```
 
-Orthotropic 3D stiffness tensor in *material* axes (fibre = 1-axis).
+Orthotropic 3D stiffness tensor in *material* axes (fiber = 1-axis).
 
 Built by inverting the engineering compliance matrix
 
@@ -105,7 +105,7 @@ def transverse_isotropic_stiffness_3d(E1: float, E2: float, G12: float,
 
 Transversely-isotropic 3D stiffness for a unidirectional lamina.
 
-The fibre direction is the 1-axis and the 2-3 plane is isotropic, so
+The fiber direction is the 1-axis and the 2-3 plane is isotropic, so
 
 .. code-block:: text
 
@@ -129,10 +129,10 @@ Isotropic thermal-expansion tensor ``α_ij = α δ_ij`` of shape ``(3, 3)``.
 def transverse_isotropic_cte_3d(alpha_1: float, alpha_2: float) -> np.ndarray
 ```
 
-CTE tensor of a UD lamina in material axes (fibre = 1-axis).
+CTE tensor of a UD lamina in material axes (fiber = 1-axis).
 
 Transverse isotropy in the 2-3 plane gives ``α = diag(α₁, α₂, α₂)``. For CFRP
-the fibre-direction ``α₁`` is small (often slightly negative) while the
+the fiber-direction ``α₁`` is small (often slightly negative) while the
 transverse ``α₂`` is large — the source of large cool-down eigenstrains and
 inter-ply stresses in cryogenic laminates.
 
@@ -291,7 +291,7 @@ class OrientedLayeredSolid(fe.Problem)
 ```
 
 Layered composite solid whose per-ply stiffness varies **from element to
-element** — for curved laminates where the stacking normal and the fibre
+element** — for curved laminates where the stacking normal and the fiber
 orientation follow the geometry (e.g. a filament-wound pressure vessel).
 
 Identical in spirit to :class:`LayeredSolid` (exact per-ply through-thickness

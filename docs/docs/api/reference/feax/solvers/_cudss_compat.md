@@ -22,7 +22,7 @@ Notes on the mapping
   Upstream splits analysis (``analyze``) from re-factorization with new values
   (``factorize``/``refactorize`` on an existing token); mapping feax&#x27;s one-shot
   ``factorize`` onto ``analyze`` preserves the current analyze-every-call
-  behaviour exactly (a future optimisation could reuse the analysed token).
+  behavior exactly (a future optimization could reuse the analysed token).
 * ``solve_with(token, b, device_id=)`` -&gt; ``solve(token, b)``. The device is
   baked into the token at ``analyze`` time, so ``device_id`` is accepted for
   signature compatibility and ignored here.

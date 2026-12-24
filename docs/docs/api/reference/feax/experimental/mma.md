@@ -12,12 +12,12 @@ code (``mmasub.m``, ``gcmmasub.m``, ``subsolv.m``, ``asymp.m``, ``concheck.m``,
 
 Problem statement (Svanberg&#x27;s standard form)::
 
-    minimise    f0(x) + a0*z + sum_i (c_i*y_i + 0.5*d_i*y_i**2)
+    minimize    f0(x) + a0*z + sum_i (c_i*y_i + 0.5*d_i*y_i**2)
     subject to  f_i(x) - a_i*z - y_i &lt;= 0,   i = 1..m
                 xmin &lt;= x &lt;= xmax,  y &gt;= 0,  z &gt;= 0
 
 With the defaults ``a0 = 1``, ``a = 0``, ``c = 1000``, ``d = 1`` this is the
-usual ``min f0(x) s.t. f_i(x) &lt;= 0`` with elastic (penalised) constraints.
+usual ``min f0(x) s.t. f_i(x) &lt;= 0`` with elastic (penalized) constraints.
 
 .. warning::
    ``c`` is the elastic penalty on the constraint slacks ``y``.  At the
@@ -36,13 +36,13 @@ convergence.
 barrier loop, its Newton iteration, the Newton line search, the GCMMA inner
 (conservativity) loop, and the outer MMA iteration itself — is a
 ``lax.while_loop`` or ``lax.scan``.  No loop bound is a Python ``for``, so the
-XLA graph does not grow with the iteration count and a *complete* optimisation
+XLA graph does not grow with the iteration count and a *complete* optimization
 run compiles into a single kernel launch sequence.  The subproblem uses the
 same primal-dual Newton method as ``subsolv.m``, with the ``m &lt; n``
 Schur-complement branch, so the dense linear solve is only ``(m+1)x(m+1)`` for
-the typical topology-optimisation case ``m &lt;&lt; n``.
+the typical topology-optimization case ``m &lt;&lt; n``.
 
-Usage — the whole optimisation inside one ``jit``::
+Usage — the whole optimization inside one ``jit``::
 
     from feax.experimental.mma import GCMMA
 
@@ -55,7 +55,7 @@ Usage — the whole optimisation inside one ``jit``::
     x_opt = state.x
 
 ``solve`` is itself ``jax.jit``-compatible (and ``jax.vmap``-compatible over
-``x0`` and extra arguments), so a batch of designs can be optimised at once::
+``x0`` and extra arguments), so a batch of designs can be optimized at once::
 
     solve = jax.jit(lambda x0: opt.solve(x0, max_iter=200))
     batch = jax.vmap(solve)(x0_batch)
@@ -104,7 +104,7 @@ Primal-dual solution of the subproblem (variables of ``subsolv.m``).
 class MMAState(NamedTuple)
 ```
 
-Optimiser state carried between outer iterations.
+Optimizer state carried between outer iterations.
 
 #### f0
 
@@ -176,7 +176,7 @@ def update_asymptotes(iteration,
 Moving asymptotes update (``asymp.m`` / first part of ``mmasub.m``).
 
 ``iteration`` is the 1-based outer iteration counter; for the first two
-iterations the asymptotes are initialised at ``x -/+ asyinit*(xmax-xmin)``.
+iterations the asymptotes are initialized at ``x -/+ asyinit*(xmax-xmin)``.
 
 #### move\_bounds
 
@@ -319,7 +319,7 @@ def solve(x0,
           ftol: float = 0.0) -> MMAState
 ```
 
-Fully traced driver — the entire optimisation is one XLA program.
+Fully traced driver — the entire optimization is one XLA program.
 
 The outer loop is a ``lax.while_loop``, so the compiled graph is
 independent of ``max_iter`` and the whole solve runs without returning

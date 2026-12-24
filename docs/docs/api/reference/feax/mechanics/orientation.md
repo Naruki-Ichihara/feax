@@ -3,20 +3,20 @@ sidebar_label: orientation
 title: feax.mechanics.orientation
 ---
 
-Fibre-orientation tensor API (2-D and 3-D).
+Fiber-orientation tensor API (2-D and 3-D).
 
-Reusable building blocks for continuous fibre-orientation modelling and
-optimisation, based on Advani–Tucker orientation tensors.
+Reusable building blocks for continuous fiber-orientation modelling and
+optimization, based on Advani–Tucker orientation tensors.
 
-A fibre-orientation distribution is summarised by its second-order
+A fiber-orientation distribution is summarized by its second-order
 orientation tensor
 
 .. math::
 
     a_{`ij`} = \langle p_i p_j \rangle,
 
-where ``p`` is the unit fibre direction and ``⟨·⟩`` averages over the
-local fibre population.  ``a_2`` is symmetric and (for normalised
+where ``p`` is the unit fiber direction and ``⟨·⟩`` averages over the
+local fiber population.  ``a_2`` is symmetric and (for normalized
 distributions) ``tr(a_2) = 1``.  Two limiting cases:
 
 * ``a_2 = e_1 ⊗ e_1`` — perfect alignment along the 1-axis;
@@ -31,7 +31,7 @@ not determined by ``a_2`` alone and must be approximated through a
 Module contents
 ---------------
 
-1. **Design parameterisations**
+1. **Design parameterizations**
 
    * :func:``5 — libertas 2-D 8-node serendipity map
      ``[-1, 1]² → {`a11, a22 ≥ 0, a11+a22 ≤ 1`}``;
@@ -76,7 +76,7 @@ Map the 2-D design square ``[-1, 1]²`` onto the orientation triangle.
 
 Smooth (C¹), nearly-bijective map onto
 ``{`a11, a22 ≥ 0, a11 + a22 ≤ 1`}`` via 8-node quadratic serendipity
-interpolation.  The standard libertas parameterisation for box-
+interpolation.  The standard libertas parameterization for box-
 bounded design variables that respect the positivity and trace
 constraints on the diagonal of ``a_2``.
 
@@ -134,7 +134,7 @@ on a box.
 
 ``beta = 10`` is a good default: ``smooth_sgn(±0.5) ≈ ±0.987``.
 Larger ``beta`` approaches a hard sign at the cost of stiffness in
-the optimisation gradients.
+the optimization gradients.
 
 #### orientation\_tensor\_2d
 
@@ -220,7 +220,7 @@ def principal_direction(a2: np.ndarray,
                         scale_by_alignment: bool = True) -> np.ndarray
 ```
 
-Extract the principal fibre direction from ``a_2``.
+Extract the principal fiber direction from ``a_2``.
 
 Returns the eigenvector of ``a_2`` associated with its **largest**
 eigenvalue.  This is the direction along which the orientation
@@ -238,7 +238,7 @@ axes so for a ``(N, d, d)`` field the result has shape ``(N, d)``.
 Parameters
 ----------
 - **a2** (*(..., d, d) array*): Symmetric orientation tensor(s).  ``d`` is 2 or 3 in practice.
-- **scale_by_alignment** (*bool, default True*): Multiply the unit eigenvector by its eigenvalue ``λ_max ∈ [0, 1]``. Fully isotropic → length ``1/d``; unidirectional → unit length. This is what most glyph visualisations (ParaView &quot;Orient by Vector&quot;) want as input.
+- **scale_by_alignment** (*bool, default True*): Multiply the unit eigenvector by its eigenvalue ``λ_max ∈ [0, 1]``. Fully isotropic → length ``1/d``; unidirectional → unit length. This is what most glyph visualizations (ParaView &quot;Orient by Vector&quot;) want as input.
 
 
 Returns
@@ -247,11 +247,11 @@ director : (..., d) array
 
 Notes
 -----
-Eigenvectors are defined only up to a sign — fibres are
+Eigenvectors are defined only up to a sign — fibers are
 bidirectional, so this is physically meaningful.  ``eigh`` does
 not enforce any sign convention; adjacent nodes whose tensors
 differ slightly may yield directors that point in opposite
-directions.  Glyph visualisations are usually robust to this
+directions.  Glyph visualizations are usually robust to this
 ambiguity, but if continuity matters (e.g. for streamline
 integration) you should run a sign-disambiguation pass after this.
 
@@ -318,9 +318,9 @@ def build_a4_2d(a2: np.ndarray,
                 eps: float = 1e-12) -> np.ndarray
 ```
 
-Closure-free 2-D ``a_4`` parameterised by two extra DOFs.
+Closure-free 2-D ``a_4`` parameterized by two extra DOFs.
 
-Given a (possibly sub-normalised) 2-D second-order orientation
+Given a (possibly sub-normalized) 2-D second-order orientation
 tensor ``a_2`` with trace :math:`\tau = a_{`11`} + a_{`22`} \in [0, 1]`
 and two scalar design parameters :math:`(y_1, y_2)` with
 :math:`y_1^2 + y_2^2 \le 1`, build the fully-symmetric fourth-order
@@ -334,7 +334,7 @@ tensor ``a_4`` that
   :func:``3 do for :math:``4);
 * has full index symmetry :math:``5.
 
-Construction (Schur reflection coefficient).  Let :math:``6 be the normalised orientation tensor (trace
+Construction (Schur reflection coefficient).  Let :math:``6 be the normalized orientation tensor (trace
 1) and define its trigonometric moments
 
 .. math::
@@ -343,7 +343,7 @@ Construction (Schur reflection coefficient).  Let :math:``6 be the normalised or
     \qquad
     \rho_2 \;=\; y_1 + i y_2.
 
-The 4th-order trigonometric moment of the normalised distribution
+The 4th-order trigonometric moment of the normalized distribution
 is then taken to be
 
 .. math::
@@ -352,7 +352,7 @@ is then taken to be
 
 which sweeps the *entire* admissible region for the 4th moment as
 :math:``7 ranges over the closed unit disk (Toeplitz-PSD
-parameterisation of the trigonometric moment problem).  The five
+parameterization of the trigonometric moment problem).  The five
 independent components of :math:``8 are then
 
 .. math::
@@ -376,7 +376,7 @@ Limiting cases:
   identity satisfied at sub-trace-1 ``a_2``.
 * :math:``6 — singular limit: the inferred distribution
   collapses to two Dirac peaks on :math:``0 (a
-  cross-fibre lattice).  Approach this edge with care: the
+  cross-fiber lattice).  Approach this edge with care: the
   stiffness remains finite but the inferred distribution is
   degenerate.
 * :math:``8 (rank 1) —
@@ -390,7 +390,7 @@ downstream model can express more than purely aligned states
 Parameters
 ----------
 - **a2** (*(2, 2) array*): Symmetric 2-D second-order orientation tensor with :math:`\tau = a_{`11`} + a_{`22`} \in [0, 1]`7, :math:`\tau = a_{`11`} + a_{`22`} \in [0, 1]`8, :math:`\tau = a_{`11`} + a_{`22`} \in [0, 1]`9.
-- **eps** (*float*): Numerical floor on the trace, used as ``τ + eps`` in the normalisation to keep the function well-defined at fully empty elements (``τ → 0``).  At ``τ = 0`` the output is ``a_4 = 0``.
+- **eps** (*float*): Numerical floor on the trace, used as ``τ + eps`` in the normalization to keep the function well-defined at fully empty elements (``τ → 0``).  At ``τ = 0`` the output is ``a_4 = 0``.
 
 
 Returns
@@ -438,7 +438,7 @@ material** is orthotropic (4 in-plane moduli below); the resulting
 **macro stiffness is not in general orthotropic** — it is
 orthotropic only when the ODF is symmetric about the principal
 direction of ``a_2``.  With the closure-free :func:`build_a4_2d`
-parameterisation, ``y_2 != 0`` (in the eigenframe of ``a_2``)
+parameterization, ``y_2 != 0`` (in the eigenframe of ``a_2``)
 produces ``a_{`4,1112`}, a_{`4,1222`} != 0``, which propagates into
 Voigt ``D_{`13`}, D_{`23`} != 0`` and yields a fully (monoclinic /
 general) anisotropic plane-stress stiffness with no orthotropic
@@ -507,7 +507,7 @@ symmetry class only when the ODF respects that symmetry.
              + B_5 (\\delta_{`ik`}\\delta_{`jl`} + \\delta_{`il`}\\delta_{`jk`}).
 
 with the ``B_n`` invariants computed from the principal-axis
-transversely-isotropic moduli (axis 1 = fibre direction):
+transversely-isotropic moduli (axis 1 = fiber direction):
 
 .. code-block:: text
 

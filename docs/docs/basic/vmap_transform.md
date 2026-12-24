@@ -49,7 +49,8 @@ class DensityElasticityProblem(fe.problem.Problem):
         return stress
 
     def get_surface_maps(self):
-        def traction_map(u_grad, surface_quad_point, traction_magnitude):
+        # added to the residual: returning -T e_z applies +T e_z
+        def traction_map(u, surface_quad_point, traction_magnitude):
             return np.array([0.0, 0.0, -traction_magnitude])
         return [traction_map]
 
@@ -68,9 +69,19 @@ print(f"Problem: {problem.num_total_dofs_all_vars} DOFs")
 ## Solver
 
 ```python
+ts = fe.TracedStructure.from_problem(problem)
+
+# a sample TracedParams lets create_solver pre-warm the solver eagerly, before any vmap
+rho0 = fe.TracedParams.create_uniform_volume_var(problem, 0.5)
+traction0 = fe.TracedParams.create_uniform_surface_var(problem, T)
+sample = fe.TracedParams(volume_vars=[rho0], surface_vars=[(traction0,)])
+
 solver_options = fe.DirectSolverOptions(solver="cudss")
-solver = fe.create_solver(problem, bc, solver_options, linear=True)
+solver = fe.create_solver(problem, bc, solver_options, linear=True,
+                          traced_params=sample, traced_structure=ts)
 ```
+
+With cuDSS the pre-warm must run outside `jax.vmap`: without `traced_params`, the first real call (under `vmap`) would have to do it.
 
 ## Single Solve Function
 
@@ -84,7 +95,7 @@ def single_solve(density):
         volume_vars=[rho],
         surface_vars=[(traction_z,)]
     )
-    return solver(iv, fe.zero_like_initial_guess(problem, bc))
+    return solver(iv, fe.zero_like_initial_guess(problem, bc), traced_structure=ts)
 ```
 
 ## Vectorization with vmap

@@ -6,7 +6,7 @@ title: feax.solvers.time_solver
 Time-stepping solver with Pipeline interface.
 
 Provides a ``TimePipeline`` abstract class and ``run()`` function that
-mirror the topology-optimisation driver (``feax.gene.optimizer``) but
+mirror the topology-optimization driver (``feax.gene.optimizer``) but
 for transient / quasi-static problems.
 
 Three pipeline levels:
@@ -218,7 +218,7 @@ volume_vars=(jnp.full(self._n_nodes, lam),),
 
 When ``True`` the warm-start state is detached from the gradient
 at every step (see class docstring).  Default ``False`` keeps the
-full transient adjoint behaviour.
+full transient adjoint behavior.
 
 #### update\_vars
 
@@ -278,7 +278,7 @@ scheme is selected by setting ``self.scheme`` (default ``&#x27;euler&#x27;``):
 
 Set ``self.scheme`` in :meth:``5 or at class level.
 
-For specialised explicit schemes (Velocity Verlet, central
+For specialized explicit schemes (Velocity Verlet, central
 difference, symplectic integrators), override ``step()`` directly.
 
 Example::

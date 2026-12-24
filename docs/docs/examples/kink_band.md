@@ -1,25 +1,25 @@
 # Nonlinear, past the peak: a kink band
 
-A unidirectional carbon/epoxy composite compressed along its fibres does not fail by crushing
-the fibres. The resin between them yields in shear, the slightly misaligned fibres rotate, and
-the deformation collapses into a narrow band of bent fibres: a kink band. Following that in a
+A unidirectional carbon/epoxy composite compressed along its fibers does not fail by crushing
+the fibers. The resin between them yields in shear, the slightly misaligned fibers rotate, and
+the deformation collapses into a narrow band of bent fibers: a kink band. Following that in a
 simulation means going over the peak load and through a snap-back, where both the load and the
 applied strain fall. This is the front page's Nonlinearity block. It is run by
 `examples/inspection/periodic_compression_nonlinear.py`.
 
 ## The model
 
-- **The cell.** 24 fibres in their resin, $0.47 \times 0.47 \times 3.91$ mm, meshed with
-  1 587 563 linear tetrahedra (282 514 nodes). The fibre paths are traced, and their small
+- **The cell.** 24 fibers in their resin, $0.47 \times 0.47 \times 3.91$ mm, meshed with
+  1 587 563 linear tetrahedra (282 514 nodes). The fiber paths are traced, and their small
   misalignment is the only imperfection. Nothing is seeded.
 - **Periodic sides with free lateral strain.** A node on one side moves as its partner on the
   opposite side plus a macroscopic in-plane strain times the period. The three in-plane
   strains $E_{xx}, E_{yy}, E_{xy}$ are unknowns of the solve with no load on them, so the cell
   is in uniaxial stress, not confined. After the periodic reduction the problem has 810 291
   unknowns.
-- **Loading.** Compression along the fibres ($z$) between frictionless platens.
+- **Loading.** Compression along the fibers ($z$) between frictionless platens.
 - **Finite deformation.** Total Lagrangian, with the energy written in the Green–Lagrange strain
-  $E = (F^\mathsf{T}F - I)/2$, so the fibres rotate with the deformation.
+  $E = (F^\mathsf{T}F - I)/2$, so the fibers rotate with the deformation.
 
 ## The resin: J2 deformation theory
 
@@ -38,11 +38,11 @@ $$
 $$
 
 This is a nonlinear elastic law. It equals J2 plasticity as long as the loading is
-proportional and nothing unloads, which holds up to and into the band. The fibres are
+proportional and nothing unloads, which holds up to and into the band. The fibers are
 transversely isotropic Saint Venant–Kirchhoff in their own frame, with an axial modulus of
 285 GPa.
 
-In feax the whole material is one scalar function of the displacement gradient. The stress
+In FEAX the whole material is one scalar function of the displacement gradient. The stress
 and the consistent tangent come from JAX's automatic differentiation:
 
 ```python
@@ -69,7 +69,7 @@ consistent.
 When you step the applied strain, there is no solution past the peak once the path turns back
 on itself. `fe.create_arclength_solver` makes the applied strain one more unknown and
 prescribes the length of each step along the path instead. At every corrector iteration the
-reduced periodic tangent $P^\mathsf{T} K P$ is assembled and factorised by cuDSS's LDLᵀ,
+reduced periodic tangent $P^\mathsf{T} K P$ is assembled and factorized by cuDSS's LDLᵀ,
 which also handles the indefinite tangent beyond the peak. The step grows while the corrector
 converges quickly and is halved when it does not.
 
@@ -85,8 +85,8 @@ stress. Every step converged in two corrector iterations. The 31 steps took 29 m
 
 ## What the picture shows
 
-The colour is the resin's equivalent shear strain $\gamma_{eq}$ on the jet scale, from 0 to
-0.8. The fibres are clear in the volume and grey in the cross-section. The cross-section is
+The color is the resin's equivalent shear strain $\gamma_{eq}$ on the jet scale, from 0 to
+0.8. The fibers are clear in the volume and grey in the cross-section. The cross-section is
 taken where the band forms, at $z = 1.44$ mm. Displacements are magnified 3× in the volume.
 The curve beside it is the load path above, with the dot at the frame on screen.
 
@@ -96,7 +96,11 @@ The curve beside it is the load path above, with the dot at the frame on screen.
 python examples/inspection/periodic_compression_nonlinear.py mesh.npz --material resin.yml
 ```
 
-The mesh `.npz` (points, TET4 cells, the material and fibre direction per element, the
+By default the run ends when the load falls below 85% of its peak (`--drop 0.85`), which
+here is step 17. The run above was given a lower limit and stopped by hand after step 31:
+pass e.g. `--drop 0.7` to follow the band further.
+
+The mesh `.npz` (points, TET4 cells, the material and fiber direction per element, the
 periodic node pairs) and the material file are not part of the repository. The script's
 docstring gives their format. It writes the load path as CSV, every step as XDMF for ParaView
 (displacement, stress, $\gamma_{eq}$, kink angle and more), and the peak and last steps as VTU.

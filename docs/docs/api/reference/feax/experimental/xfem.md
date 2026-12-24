@@ -215,7 +215,7 @@ Parameters
 - **contact_penalty** (*float   penalty stiffness for ``δn &lt; 0`` (default 0: none)*)
 - **n_gauss** (*int   Gauss points per chord (default 2)*)
 - **on** (*str        ``&quot;interface&quot;`` (default, the ``psi &lt; 0`` cells) or ``&quot;cut&quot;``*): (every sub-divided cell, i.e. including the tip cell)
-- **viscosity** (*float   viscous regularisation (see :meth:``0)*)
+- **viscosity** (*float   viscous regularization (see :meth:``0)*)
 - **secant** (*bool   use the secant potential ``k_sec(δmax) δ²`` with the damage*): frozen during a solve (explicit damage update); the             history is advanced between solves and the solve repeated             until it is consistent (:meth:``3).             Robust where the implicit loading/unloading switch makes             Newton stall (many chords at ``δ = δmax`` at a step start).
 
 
@@ -250,15 +250,15 @@ Cohesive energy per unit length at the Gauss points.
 
 ``scale`` multiplies the traction-separation potential (strength,
 stiffness and toughness together, so ``δ0`` and ``δf`` are
-unchanged) — a per-chord imperfection that lets damage localise
+unchanged) — a per-chord imperfection that lets damage localize
 instead of bifurcating when many identical interfaces reach their
 peak simultaneously.  ``delta_prev`` (effective opening at the previous
-converged step) activates the viscous regularisation
+converged step) activates the viscous regularization
 ``½ η (δ − δ_prev)²`` per step (``viscosity`` = η, a traction per unit
 opening increment): it adds a positive stiffness ``η`` to every chord,
 which keeps Newton from cycling between the loading and the secant
 (unloading) branch when many chords sit at their peak, and
-regularises snap-backs; keep ``η Δδ`` small against ``σc``.
+regularizes snap-backs; keep ``η Δδ`` small against ``σc``.
 
 #### traction
 
@@ -266,7 +266,7 @@ regularises snap-backs; keep ``η Δδ`` small against ``σc``.
 def traction(delta, delta_max)
 ```
 
-Effective traction ``t = dφ/dδ`` (vectorised over Gauss points).
+Effective traction ``t = dφ/dδ`` (vectorized over Gauss points).
 
 ## XFEMSpace Objects
 
@@ -285,7 +285,7 @@ Parameters
 - **vec** (*int*): Components of the displacement (2 for 2D elasticity).
 - **ele_type** (*str*): ``&quot;TRI3&quot;`` or ``&quot;QUAD4&quot;``.
 - **cohesive** (*CohesiveZone, optional*): Cohesive zone model on the interface chord of the enriched cells (``iqpts`` / ``iqw``: its Gauss points in reference coords and physical length weights, zero for cells without an interface).  Needs a sign-type enrichment (a jump); with a continuous enrichment the interface never opens and the term vanishes.
-- **tri_rule** (*int*): Points of the triangle rule used on every sub-triangle (1, 3 or 6). Uncut cells are triangulated the same way (QUAD4: 4 triangles about the centre), so the rule is uniform across the mesh.
+- **tri_rule** (*int*): Points of the triangle rule used on every sub-triangle (1, 3 or 6). Uncut cells are triangulated the same way (QUAD4: 4 triangles about the center), so the rule is uniform across the mesh.
 - **threshold** (*float*): Relative clamp for near-zero nodal level-set values.
 
 
@@ -344,7 +344,7 @@ history (default: :meth:``0) and ``cohesive_scale``
 (num_cells,) an optional per-chord scaling of the cohesive potential
 (default 1; see :meth:``3); ``delta_prev``
 (num_cells, n_gauss) the opening at the previous converged step for
-the viscous regularisation (:meth:``6).
+the viscous regularization (:meth:``6).
 
 #### interface\_state
 
@@ -365,7 +365,7 @@ def current_opening(problem: Problem, sol)
 
 Effective opening at the interface Gauss points as a (num_cells,
 n_gauss) array (zero outside the cohesive cells) — the ``delta_prev``
-of the next step for the viscous regularisation.
+of the next step for the viscous regularization.
 
 #### update\_history
 
@@ -472,7 +472,7 @@ Crack-aware conforming remesh of the XFEM solution.
 
 Every cell crossed by the interface is split along it (the same
 sub-triangulation as the quadrature); vertices are shared between
-neighbouring triangles *except* across the interface, where they are
+neighboring triangles *except* across the interface, where they are
 duplicated — one copy per side — so the displacement jump becomes a
 real gap in the mesh.  ``split`` selects where the mesh is opened:
 

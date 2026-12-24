@@ -39,7 +39,7 @@ $(N_T, M_T)$ — and to turn them into a `feax.Problem`.
 ## 1. Lamina stiffness
 
 A single ply (lamina) is described by its plane-stress stiffness tensor `C_ijkl` of shape
-`(2, 2, 2, 2)`, in the ply's **material axes** (fibre = local 1-axis).
+`(2, 2, 2, 2)`, in the ply's **material axes** (fiber = local 1-axis).
 
 ```python
 from feax.mechanics import shell
@@ -140,7 +140,7 @@ Related helpers:
 - `thermal_expansion_from_orientation(a2, alpha_fibre, alpha_transverse)` builds
   $\alpha = \alpha_t I + (\alpha_f - \alpha_t)\,a_2$ from an
   [orientation tensor](../api/reference/feax/mechanics/orientation.md) — useful for
-  continuous fibre-orientation optimisation with thermal loading.
+  continuous fiber-orientation optimization with thermal loading.
 - `rotate_thermal_expansion(alpha, theta)` → $\bar\alpha = R\,\alpha\,R^T$.
 
 ## 5. Kinematics and resultants
@@ -295,9 +295,10 @@ result = run(ThermalRampPipeline(), mesh, config, output_dir=str(OUTPUT_DIR))
 :::tip Solver choice for von Kármán
 Use `solver="umfpack"` (general LU) rather than a Cholesky-based direct solver. Under
 twisting the geometric-stiffness term $N\cdot\nabla w$ can make the tangent **indefinite**,
-and a Cholesky factorisation then produces spurious Newton steps that the line search
+and a Cholesky factorization then produces spurious Newton steps that the line search
 rejects ($\alpha \to 0$, residual stalls). More load steps (`N_LOAD_STEPS`) also widen the
-convergence basin — a single shot at full cooling from the flat state typically diverges.
+convergence basin when the twist is large; for the example below, a single step from the flat
+state already converges to the same answer as ten.
 :::
 
 ## API summary

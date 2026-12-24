@@ -1,6 +1,6 @@
 # Batched Dirichlet BC
 
-This tutorial demonstrates using `jax.vmap` to solve the same linear elasticity problem for **multiple prescribed boundary displacements** in a single vectorised call. While the [Vectorization Transform](./vmap_transform.md) tutorial vmaps over material parameters (`TracedParams`), this example vmaps over **Dirichlet boundary condition values**.
+This tutorial demonstrates using `jax.vmap` to solve the same linear elasticity problem for **multiple prescribed boundary displacements** in a single vectorized call. While the [Vectorization Transform](./vmap_transform.md) tutorial vmaps over material parameters (`TracedParams`), this example vmaps over **Dirichlet boundary condition values**.
 
 ## Overview
 
@@ -8,7 +8,7 @@ The key insight is that `DirichletBC` is registered as a **JAX pytree**. You can
 
 ## Problem Setup
 
-A 2D plane-stress cantilever beam:
+A 2D plane-strain cantilever beam:
 - Left face: fully fixed ($u_x = u_y = 0$)
 - Right face: prescribed $u_x$ displacement (varies across the batch)
 
@@ -18,7 +18,7 @@ import jax.numpy as np
 import feax as fe
 
 E, nu = 70e3, 0.3
-batch_size = 1000
+batch_size = 10000
 
 class LinearElasticity(fe.problem.Problem):
     def get_tensor_map(self):
@@ -52,14 +52,19 @@ bc = bc_config.create_bc(problem)
 ## Solver
 
 ```python
-iv = fe.TracedParams(volume_vars=())
+ts = fe.TracedStructure.from_problem(problem)
+
+tp = fe.TracedParams(volume_vars=())
 solver = fe.create_solver(
     problem, bc,
     solver_options=fe.DirectSolverOptions(),
     linear=True,
-    traced_params=iv,
+    traced_params=tp,
+    traced_structure=ts,
 )
 ```
+
+The `TracedStructure` carries the mesh-sized arrays as arguments, so `jax.jit` does not bake them into the executable (see [JIT Transform](./jit_transform.md)).
 
 ## Building the Batch
 
@@ -84,16 +89,17 @@ bc_vals_batch = jax.vmap(make_bc_vals)(displacements)  # (batch_size, n_bc_dofs)
 
 `bc.bc_vals` is sorted by `bc.bc_rows`, so `np.searchsorted` maps the global DOF indices to their positions in the BC value array.
 
-## Vectorised Solve
+## Vectorized Solve
 
 Use `bc.replace_vals()` inside a `jax.vmap` to solve all cases in parallel:
 
 ```python
 @jax.jit
 def solve_batch(vals_batch):
-    return jax.vmap(lambda v: solver(iv, bc=bc.replace_vals(v)))(vals_batch)
+    return jax.vmap(lambda v: solver(tp, bc=bc.replace_vals(v), traced_structure=ts))(vals_batch)
 
-sols = solve_batch(bc_vals_batch)  # (batch_size, total_dofs)
+sols = solve_batch(bc_vals_batch)   # fe.Solution with batched dofs (batch_size, total_dofs)
+u_batch = sols.field(0)              # (batch_size, num_nodes, vec)
 ```
 
 The solver is called once per batch entry, but `jax.vmap` + `jax.jit` fuse the computation into a single XLA program with batch-level parallelism.

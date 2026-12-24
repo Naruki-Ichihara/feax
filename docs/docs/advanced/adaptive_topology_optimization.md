@@ -42,12 +42,13 @@ E0 = 70e3          # Young's modulus
 nu = 0.3            # Poisson's ratio
 E_eps = E0 * 1e-6   # Ersatz stiffness for void
 penalty = 3          # SIMP penalty
+traction_mag = 1.0   # downward traction on the loaded patch
 
 L, W, H = 100.0, 5.0, 20.0   # Cantilever dimensions
 tol = 1e-3
 
-left  = lambda pt: np.isclose(pt[0], 0., tol)
-right = lambda pt: np.isclose(pt[0], L, tol) & (pt[2] < H / 4)
+left  = lambda pt: np.isclose(pt[0], 0., atol=tol)
+right = lambda pt: np.isclose(pt[0], L, atol=tol) & (pt[2] < H / 4)
 ```
 
 ### Linear Elasticity with SIMP
@@ -121,7 +122,7 @@ class CantileverPipeline(Pipeline):
         rho_p = gene.heaviside_projection(rho_f, beta=beta)
         iv = fe.TracedParams(volume_vars=(rho_p,), surface_vars=())
         sol = self._solver(iv, self._initial)
-        return self._compliance_fn(sol)
+        return self._compliance_fn(sol.flat)
 
     @constraint(target=0.4)
     def volume(self, rho, beta=1.0):
@@ -185,7 +186,7 @@ AdaptiveConfig(
 
 ### Gradient-Based Refinement
 
-`gene.adaptive.gradient_refinement(rho, mesh)` computes the density gradient magnitude per element using TET4 shape functions, then normalizes to $[0, 1]$:
+`gene.adaptive.gradient_refinement(rho, mesh)` computes the density gradient magnitude on each element from its TET4 shape functions, averages it to the nodes, and normalizes the nodal field to $[0, 1]$. With the element's edge vectors from its first node as the columns of $J_e$:
 
 $$
 g_e = \|\nabla \rho_e\| = \|J_e^{-T} \Delta\rho_e\|
@@ -283,8 +284,8 @@ traction_mag = 1.0
 # Geometry
 L, W, H = 100.0, 5.0, 20.0
 tol = 1e-3
-left = lambda pt: np.isclose(pt[0], 0., tol)
-right = lambda pt: np.isclose(pt[0], L, tol) & (pt[2] < H / 4)
+left = lambda pt: np.isclose(pt[0], 0., atol=tol)
+right = lambda pt: np.isclose(pt[0], L, atol=tol) & (pt[2] < H / 4)
 
 def cantilever_geometry():
     gmsh.model.occ.addBox(0, 0, 0, L, W, H)
@@ -330,7 +331,7 @@ class CantileverPipeline(Pipeline):
         rho_p = gene.heaviside_projection(rho_f, beta=beta)
         iv = fe.TracedParams(volume_vars=(rho_p,), surface_vars=())
         sol = self._solver(iv, self._initial)
-        return self._compliance_fn(sol)
+        return self._compliance_fn(sol.flat)
 
     @constraint(target=0.4)
     def volume(self, rho, beta=1.0):
@@ -387,4 +388,4 @@ result = run(
 
 ## Further Reading
 
-- `examples/advance/anisotropic_topology_optimization_3d.py` - Working example using the `Pipeline` / `run()` driver with adaptive remeshing
+- `examples/advance/anisotropic_topology_optimization_3d.py` - A related 3D topology optimization on a uniform TET4 mesh (no `Pipeline` driver, no remeshing)

@@ -123,7 +123,7 @@ designs = fe.vmap(solver, in_axes=0, share=N, chunk=4, return_info=True,
 
 From group to group, `fe.shared_factor()` **re-factorizes one cuDSS entry in place** (the same symbolic analysis and the same memory, new numeric values), so an evaluation costs one symbolic analysis and one factorization's memory however many groups it has. The adjoint runs the groups in reverse, starting from the forward's last factorization, so the adjoint of a single-group batch factorizes nothing.
 
-Grouping similar cases together makes the group mean a closer preconditioner: in the batched topology-optimization benchmark, neighbouring load angles give similar designs, and one factorization per group of 10 needs far fewer CG iterations than one global factorization for all 100. A typical schedule is to start with the whole batch in one group while the cases are alike and to lower `share` as the CG counts grow; `batched.operator_signature` and `feax.gene.similarity_order` order the batch so that consecutive cases, and hence the groups, are similar.
+Grouping similar cases together makes the group mean a closer preconditioner: in the batched topology-optimization benchmark, neighboring load angles give similar designs, and one factorization per group of 10 needs far fewer CG iterations than one global factorization for all 100. A typical schedule is to start with the whole batch in one group while the cases are alike and to lower `share` as the CG counts grow; `batched.operator_signature` and `feax.gene.similarity_order` order the batch so that consecutive cases, and hence the groups, are similar.
 
 Rules:
 
@@ -242,6 +242,7 @@ print(designs.kind, info.iterations, info.converged.all())   # lhs [..] True
 dJ = jax.grad(lambda tp: jnp.sum(designs(tp, u0, ts)[0].dofs ** 2))(tp_batch)
 
 # one factorization for the whole batch, 2 operators in memory at a time, made once and reused
+# (share > chunk needs fe.shared_factor(), i.e. cuDSS)
 shared = fe.vmap(solver, in_axes=0, share=N, chunk=2, return_info=True,
                  options=fe.KrylovSolverOptions(solver="cg", tol=1e-8, maxiter=500))
 factors = shared.factorize(tp_batch, u0, ts)
@@ -307,14 +308,15 @@ newton = fe.create_solver(problem, bc, fe.DirectSolverOptions(), linear=False,
                           traced_structure=ts)
 batched = fe.vmap(newton, in_axes=0, return_info=True,
                   options=fe.KrylovSolverOptions(solver="cg", tol=1e-10, maxiter=500))
-U, info = batched(fe.TracedParams((), [(loads,)]), u0, ts)   # N load levels, N Newton iterations each
+E_batch = jnp.broadcast_to(tp0.volume_vars[0], (N,) + tp0.volume_vars[0].shape)  # same E per case
+U, info = batched(fe.TracedParams(volume_vars=(E_batch,), surface_vars=[(loads,)]), u0, ts)  # N load levels
 ```
 
 ## Limitations
 
 - **Newton: the traced path only.** A Newton solver with `extra_residual_fn`, or with an AMG preconditioner that rebuilds its hierarchy (`rebuild_every != 0`), runs a host loop and cannot be batched here; use `jax.vmap`.
 - **The sample parameters are required.** The solver must have been created with `traced_params=`; it is how `fe.vmap` sees the parameter structure and detects the batch kind.
-- **No reduced solvers.** A solver with `projection=` (periodic boundary conditions) is not supported yet.
+- **Reduced solvers: lhs batch, CG only.** A linear solver with `projection=` (periodic boundary conditions) is batched as an lhs batch by batched CG on $\mathbf{P}^\mathsf{T}\mathbf{J}_i\mathbf{P}$, preconditioned by `fe.shared_factor()` or `fe.jacobi()`. `batch="rhs"` and AMG are refused, and $\mathbf{P}^\mathsf{T}\mathbf{J}\mathbf{P}$ must be positive definite (pin the translations of a fully periodic cell). `fe.vmap` also takes the solver of `fe.flat.solver.create_homogenization_solver` and a `LinearSystemBatch`.
 - **CG only, SPD operators.** The lhs batch is conjugate gradients on the symmetric, BC-eliminated operator: `options.solver` must be `"cg"` (or `"auto"`) and the solver must use `symmetric_elimination=True`. Non-symmetric problems can use `options=fe.DirectSolverOptions()` with `chunk=`.
 - **`share=`, `factorize` and `factors=` are for the linear CG batch.** They need `fe.shared_factor()` (cuDSS) to share a factorization across more cases than are assembled at a time, and they do not apply to rhs, direct-solver or Newton batches.
 - **One batch kind per `fe.vmap`.** The rhs/lhs decision is made once, at the sample parameters, from the leaves `in_axes` marks as batched; if a leaf changes the operator only away from the sample, pass `batch="lhs"` explicitly.

@@ -16,7 +16,7 @@ and that is exact because linear elasticity is linear in the load.
 - **Load.** A uniform traction on the head patch, the surface points with $z < -0.30$ in the
   model frame (y up, the head towards $-z$).
 - **Material.** Isotropic linear elasticity with $E = 1$, $\nu = 0.45$. The magnitude is
-  normalised away below; only the shape of the response matters.
+  normalized away below; only the shape of the response matters.
 
 ## Three solves, any pull
 
@@ -38,7 +38,7 @@ stress after summing, because von Mises is not linear. A weighted sum of three f
 surface nodes takes microseconds on the GPU, which is why the model can follow the
 pointer.
 
-The load enters the feax problem as a traced parameter: an argument of the solver, not a
+The load enters the FEAX problem as a traced parameter: an argument of the solver, not a
 constant baked into it.
 
 ```python
@@ -78,12 +78,12 @@ def solve(direction):
     return solver(params, fe.zero_like_initial_guess(problem, bc), traced_structure=ts)
 ```
 
-feax adds the surface map to the residual, so the map $-e_k$ is a force along $+e_k$. The
+FEAX adds the surface map to the residual, so the map $-e_k$ is a force along $+e_k$. The
 export script passes $-e_k$ for each axis.
 
 Each field is scaled so that the head's mean displacement along its own axis is 1. A weight of
 1 on field $k$ then moves the head one model unit along $k$. The stress is scaled by one
-factor so that the 90th percentile of the nodal von Mises stress fills the colour ramp. The
+factor so that the 90th percentile of the nodal von Mises stress fills the color ramp. The
 few nodes above it, at the clamped hooves and the edge of the loaded patch, saturate.
 
 ## When the load is not linear

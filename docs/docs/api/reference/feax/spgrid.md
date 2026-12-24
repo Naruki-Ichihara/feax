@@ -156,7 +156,7 @@ when the band&lt;-&gt;full maps (``node_map``, scatter/gather) are needed.
 def dilate_cells(cell_ids, margin=1)
 ```
 
-Cell ids dilated by ``margin`` in the grid (box neighbourhood), clipped
+Cell ids dilated by ``margin`` in the grid (box neighborhood), clipped
 to bounds; sorted and unique.
 
 Two ways, the cheaper one is taken: shifting every id by each of the

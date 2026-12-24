@@ -48,7 +48,7 @@ Why not differentiate with respect to the tip position directly?  The
 discrete energy is not smooth at the cell scale (the enriched node sets and
 the sub-cell quadrature change from cell to cell), so ``∂Π/∂x_tip`` shows a
 sawtooth of ±50 % within a cell even though the one-cell secant of ``Π`` is
-accurate to a few percent.  Moving the whole neighbourhood with the tip
+accurate to a few percent.  Moving the whole neighborhood with the tip
 removes that pollution (it is the discrete form of the J domain integral).
 
 Usage

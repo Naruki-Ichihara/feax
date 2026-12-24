@@ -1,10 +1,10 @@
 # Scale: one direct solve on several GPUs
 
-A sparse direct solver is robust: one factorisation and the solve is exact to round-off, for
+A sparse direct solver is robust: one factorization and the solve is exact to round-off, for
 any mesh, an ill-conditioned tangent or an indefinite one. What it costs is memory. The
 factors of a 3D problem grow much faster than the matrix, and on one GPU they run out of room
-first. cuDSS's multi-GPU (MG) mode spreads one factorisation over the GPUs of a machine.
-feax passes it through, on any mesh, forward and backward.
+first. cuDSS's multi-GPU (MG) mode spreads one factorization over the GPUs of a machine.
+FEAX passes it through, on any mesh, forward and backward.
 
 ## Turn it on
 
@@ -48,8 +48,8 @@ name another one from the list. cuDSS spreads the factors over all of the listed
 
 ## Backward through the same GPUs
 
-The solve is a JAX function. Its adjoint is a solve with the same matrix, and feax runs it
-through the same MG factorisation, so `jax.grad` uses the same GPUs:
+The solve is a JAX function. Its adjoint is a solve with the same matrix, and FEAX runs it
+through the same MG factorization, so `jax.grad` uses the same GPUs:
 
 ```python
 u0 = fe.zero_like_initial_guess(problem, bc)
@@ -66,9 +66,9 @@ two GPUs for a HEX8 box. It is skipped on a machine with one GPU.
 ## How far it reaches
 
 These are timed on one node with 4 × H100 80 GB. The matrices are symmetric positive definite
-and stored as the upper triangle, factorised by Cholesky. The elasticity problem is HEX8,
+and stored as the upper triangle, factorized by Cholesky. The elasticity problem is HEX8,
 $\nu = 0.3$, on an $n^3$-cell box clamped on one face, with $3(n+1)^3$ unknowns. The table gives
-the time of a refactorisation, the median of three, with the analysis kept. A dash means that
+the time of a refactorization, the median of three, with the analysis kept. A dash means that
 size was not run.
 
 | unknowns | 1 GPU | 2 GPUs | 3 GPUs | 4 GPUs |
@@ -83,7 +83,7 @@ size was not run.
 At 1.59 M unknowns one GPU already holds 44 GB. At 3.09 M it runs out of memory, while two or
 three GPUs need about 65 GB each and four need 33 GB each. Four GPUs reach 5.31 M unknowns, with
 factors of $2.5\times10^{10}$ nonzeros and at most 67 GB on any GPU. At 6.74 M the
-factorisation fails for lack of memory.
+factorization fails for lack of memory.
 
 The Poisson problem (7-point Laplacian on an $n^3$ grid, one unknown per node) has sparser
 factors and reaches further:
@@ -97,20 +97,20 @@ factors and reaches further:
 | 12 167 000 | — | — | — | 19.2 s |
 | 13 824 000 | — | — | — | out of memory |
 
-The analysis (reordering and symbolic factorisation) does not get faster with more GPUs: at
+The analysis (reordering and symbolic factorization) does not get faster with more GPUs: at
 3.09 M unknowns it takes about 100 s on two, three and four. On four GPUs it is 24 s at 0.82 M unknowns, 101 s at 3.09 M and
-185 s at 5.31 M. A run that refactorises the same pattern many times pays for it once. feax's
+185 s at 5.31 M. A run that refactorizes the same pattern many times pays for it once. FEAX's
 cuDSS path currently analyses again on every solver call, so for large systems that analysis
 time is part of every solve.
 
-The timing script, `spineax_mg_bench.py`, calls spineax directly. It times the analysis, the refactorisation and the solve for the
+The timing script, [`examples/benchmark/spineax_mg_bench.py`](https://github.com/Naruki-Ichihara/feax/blob/main/examples/benchmark/spineax_mg_bench.py), calls spineax directly. It times the analysis, the refactorization and the solve for the
 ordinary single-GPU handle and for MG mode on one to four GPUs, and records the memory of every
-GPU after factorisation.
+GPU after factorization.
 
 ## What you need
 
 - A spineax built with cuDSS MG mode: its `analyze` takes `devices`. The PyPI release does not
-  have it yet; build it from the fork that does, after feax and with `--no-deps` as in
+  have it yet; build it from the fork that does, after FEAX and with `--no-deps` as in
   [Installation](../getting-started/installation.md):
 
   ```bash
@@ -118,10 +118,10 @@ GPU after factorisation.
   pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihara/spineax.git
   ```
 
-  Without it feax raises a `RuntimeError` that says so, rather than quietly solving on one GPU.
+  Without it FEAX raises a `RuntimeError` that says so, rather than quietly solving on one GPU.
 - Run with `XLA_PYTHON_CLIENT_PREALLOCATE=false`, so that XLA does not reserve the memory of
   the other GPUs before cuDSS needs it.
 
-For structured grids too large for any direct solver, feax has matrix-free multigrid on a
+For structured grids too large for any direct solver, FEAX has matrix-free multigrid on a
 narrow band, also split over several GPUs. See
-[Giga-voxel topology optimisation](gigavoxel_topology_optimization.md).
+[Giga-voxel topology optimization](gigavoxel_topology_optimization.md).

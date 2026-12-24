@@ -22,7 +22,7 @@ user can implement:
   Simo–Ju). :class:`PlasticityModel`1 (Melro, eq. 44, with the tensile and
   compressive strengths) and :class:`PlasticityModel`2 (Rankine);
 * :class:`PlasticityModel`3 — the damage variable ``d(r, A)``; ``A`` is the per-element
-  parameter that the crack band regularisation sets from the fracture energy and the
+  parameter that the crack band regularization sets from the fracture energy and the
   element size. :class:`PlasticityModel`8 (eq. 53) and :class:`PlasticityModel`9;
 * :class:`ParaboloidalPlasticity`0 — activation + evolution + how ``d`` degrades the stiffness
   (``&quot;youngs&quot;``: Melro&#x27;s compliance, ``E`` and ``G`` scaled by ``1 - d`` with the
@@ -311,7 +311,7 @@ Rankine: ``phi = &lt;sigma_1&gt; / X_t`` (tensile principal effective stress).
 class DamageEvolution(ABC)
 ```
 
-Damage variable ``d(r, A)`` of the threshold ``r &gt;= 1`` and the regularisation
+Damage variable ``d(r, A)`` of the threshold ``r &gt;= 1`` and the regularization
 parameter ``A`` (one per element, from :func:`crack_band_parameter`). Must give
 ``d(1, A) = 0``, ``d -&gt; 1`` as ``r -&gt; inf``, be non-decreasing in ``r`` and
 dissipate less for larger ``A`` (so the crack band bisection is monotone).
@@ -372,7 +372,7 @@ def uniaxial_path(elastic: IsotropicElasticity,
                   d_max: Optional[float] = None) -> Tuple[Array, Array, Array]
 ```
 
-The damaged material under uniaxial stress, parametrised by the threshold ``r``
+The damaged material under uniaxial stress, parametrized by the threshold ``r``
 (an array): axial strain, axial stress and damage at every ``r``, with
 ``d = d(r, A)`` and no plastic flow (Melro&#x27;s coupling freezes it once damage has
 started). The degraded stress is linear in the strain, so the lateral strain that
@@ -425,7 +425,7 @@ eq. 52): the damage law dissipates the fracture energy over one element width.
 ``length`` may be an array (one entry per element). ``path`` selects the integral
 (:meth:`DamageModel.dissipated_energy`).
 
-``W(A)`` is tabulated once (memoised per law) on ``grid`` points of ``log10 A`` in
+``W(A)`` is tabulated once (memoized per law) on ``grid`` points of ``log10 A`` in
 ``log10_bounds`` (it must decrease with ``A``) and inverted by monotone cubic
 interpolation of ``log10 A`` against ``log W`` (the table alone matches ``W`` to about
 1e-8); ``refine`` Newton steps per element can follow (costly for many elements).

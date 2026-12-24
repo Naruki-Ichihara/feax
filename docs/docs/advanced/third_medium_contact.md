@@ -122,15 +122,15 @@ The energy density takes `mu` and `lmbda` as per-cell arguments from `TracedPara
 Without regularization, the soft medium mesh distorts severely under compression. The HuHu-LuLu regularization penalizes displacement curvature in the medium:
 
 $$
-E_\text{reg} = k_r K L^2 \int_{\Omega_\text{med}} \left( H_{ijk} H_{ijk} - \frac{1}{d} L_i L_i \right) d\Omega
+E_\text{reg} = \frac{1}{2}\, k_r K L^2 \int_{\Omega_\text{med}} \left( H_{ijk} H_{ijk} - \frac{1}{d} L_i L_i \right) d\Omega
 $$
 
 where $H_{ijk} = \partial^2 u_i / \partial x_j \partial x_k$ is the displacement Hessian, $L_i = \sum_j H_{ijj}$ is the displacement Laplacian, $k_r = 5 \times 10^{-7}$ is the regularization prefactor (scaled internally to $k_r \lambda L^2$ via `ref_length`), and $d = 2$ is the spatial dimension.
 
-This is implemented as a **universal kernel** — a low-level FEAX interface that receives raw cell-level quantities (shape function Hessians, quadrature weights) and returns the element residual vector directly:
+This is implemented as an **extra kernel** (`get_extra_kernel`) — a low-level FEAX interface that receives raw cell-level quantities (shape function Hessians, quadrature weights) and returns an element residual vector that the assembler **adds** to the one from `get_energy_density`. (A `get_universal_kernel` would instead replace the whole element residual.)
 
 ```python
-def get_universal_kernel(self):
+def get_extra_kernel(self):
     dim = self.dim
 
     def kernel(cell_sol_flat, physical_quad_points, cell_shape_grads,

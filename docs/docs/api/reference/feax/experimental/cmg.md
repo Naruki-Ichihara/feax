@@ -16,7 +16,7 @@ What is fixed and what is not
 Fixed (the reasons cmg is O(band)):
 
 * a uniform HEX8 structured grid — connectivity and coordinates are index
-  arithmetic, never materialised;
+  arithmetic, never materialized;
 * a linear operator ``K(params) u`` that is symmetric positive definite once the
   Dirichlet DOFs are removed — CG, the Gauss-Seidel smoother and the
   &quot;adjoint = one more forward solve&quot; of the design gradient all rely on it.
@@ -47,7 +47,7 @@ field is on the same band-node layout as ``NarrowBand(grid, active)``
 corners ``(dx,dy,dz)`` with ``dz`` fastest) and differs from feax&#x27;s HEX8 order;
 the assembled operator and the solution are identical.
 
-Smoother: 8-colour block (``vec x vec`` node) Gauss-Seidel. Transfers:
+Smoother: 8-color block (``vec x vec`` node) Gauss-Seidel. Transfers:
 trilinear prolongation / full-weighting restriction on the compact active set.
 Coarsest level: cuDSS (via spineax, default) or a matrix-free block-Jacobi
 Krylov solve — selected by the feax ``solver_options`` passed to
@@ -191,7 +191,7 @@ def matvec_corner(state, ue, corner)
 
 The ``vec`` rows of :meth:`matvec` that belong to one corner per cell
 (``corner``: ``(CE,)`` local corner index) -&gt; ``(CE, vec)``. Used by the
-coloured smoother, which needs the residual on one colour only. This
+colored smoother, which needs the residual on one color only. This
 default computes the whole element product; a material overrides it when
 the rows are cheaper on their own.
 

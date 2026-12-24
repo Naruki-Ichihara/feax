@@ -185,7 +185,7 @@ The solver follows FEAX's `create_solver` convention: one callable `solver(rho_c
 
 `fixed_pred` may also return a `(n_nodes, vec)` boolean mask to fix individual components (e.g. a roller support).
 
-**Components:** 8-colour block (`vec`×`vec` node) Gauss–Seidel smoother, trilinear prolongation / full-weighting restriction on the compact active set, and a coarsest-level solve selected by standard FEAX `solver_options`:
+**Components:** 8-color block (`vec`×`vec` node) Gauss–Seidel smoother, trilinear prolongation / full-weighting restriction on the compact active set, and a coarsest-level solve selected by standard FEAX `solver_options`:
 
 ```python
 # cuDSS direct factorization at the coarsest level (default; needs spineax)
@@ -201,7 +201,7 @@ solver = cmg.create_solver(levels, b,
 What cmg keeps fixed is the uniform HEX8 grid and the SPD operator. Everything else is a `Material`:
 
 - **`ScalarMaterial(KE, scale_fn)`** — the fast path: one reference element matrix times a per-cell scalar, one float of state per cell. `ScalarMaterial.isotropic_elastic(spacing, nu, scale_fn)` (`vec=3`) and `ScalarMaterial.isotropic_conduction(spacing, scale_fn)` (`vec=1`) build the reference matrix from the grid spacing; `simp(...)` / `ramp(...)` are the usual scale functions.
-- **`KernelMaterial(tensor_map, vec, spacing)`** — any *linear* feax `tensor_map` (`u_grad (vec,3) -> flux (vec,3)`), evaluated through the per-cell constitutive matrix $D = \partial\,\mathrm{flux}/\partial\,\nabla u$: anisotropic and orientation-dependent laws, multi-material, ... at $(3\,\mathrm{vec})^2$ floats per cell and roughly 5× the matvec cost. `KernelMaterial.from_problem(ProblemClass, grid, vec, additional_info=...)` takes the map straight out of an ordinary `fe.Problem` subclass, so cmg solves the same operator feax assembles (`sample_params=` verifies linearity and symmetry at construction).
+- **`KernelMaterial(tensor_map, vec, spacing)`** — any *linear* FEAX `tensor_map` (`u_grad (vec,3) -> flux (vec,3)`), evaluated through the per-cell constitutive matrix $D = \partial\,\mathrm{flux}/\partial\,\nabla u$: anisotropic and orientation-dependent laws, multi-material, ... at $(3\,\mathrm{vec})^2$ floats per cell and roughly 5× the matvec cost. `KernelMaterial.from_problem(ProblemClass, grid, vec, additional_info=...)` takes the map straight out of an ordinary `fe.Problem` subclass, so cmg solves the same operator FEAX assembles (`sample_params=` verifies linearity and symmetry at construction).
 
 ```python
 from feax.experimental import NarrowBandCMG, ScalarMaterial, KernelMaterial, simp
@@ -222,7 +222,7 @@ One-way coupled physics (temperature → thermal strain → displacement) is *no
 
 ### From a box mesh Problem to cmg
 
-`StructuredGrid` uses exactly the node numbering, cell numbering and HEX8 corner order of `fe.mesh.box_mesh`, and `StructuredGrid.from_mesh(mesh)` recovers the grid of a box mesh. A full-grid cmg field therefore has the same layout as a feax solution on that mesh: response functions, filters and output code written for the feax Problem work on the cmg result unchanged. Loads and non-zero Dirichlet values have grid-side helpers, and the solver is differentiable in the right-hand side as well as the design:
+`StructuredGrid` uses exactly the node numbering, cell numbering and HEX8 corner order of `fe.mesh.box_mesh`, and `StructuredGrid.from_mesh(mesh)` recovers the grid of a box mesh. A full-grid cmg field therefore has the same layout as a FEAX solution on that mesh: response functions, filters and output code written for the FEAX Problem work on the cmg result unchanged. Loads and non-zero Dirichlet values have grid-side helpers, and the solver is differentiable in the right-hand side as well as the design:
 
 ```python
 grid = fe.StructuredGrid.from_mesh(mesh)                  # the box mesh's grid
@@ -300,7 +300,7 @@ rho, history = run_narrowband_oc(
 - **`jit_after`** — iteration from which cmg switches to `jit=True`; eager before. The band typically stops moving by then, so the jitted executable is reused across the tail.
 
 :::note Why OC?
-The band's design vector changes size every iteration, so the update rule must not carry state tied to the band's dimension. `oc_update` is a pure-numpy O(n) bisection on the volume Lagrange multiplier, needs no state, and pairs naturally with the self-adjoint compliance sensitivity — but it is valid only for compliance minimisation under a single volume constraint. For general objectives/constraints on a fixed mesh, use the MMA driver `feax.gene.optimizer.run()` (see [Adaptive Topology Optimization](adaptive_topology_optimization.md)). A band-aware MMA update built on the pure-JAX `feax.experimental.mma` (optimizer state kept on the full grid) is the planned generalisation of this loop.
+The band's design vector changes size every iteration, so the update rule must not carry state tied to the band's dimension. `oc_update` is a pure-numpy O(n) bisection on the volume Lagrange multiplier, needs no state, and pairs naturally with the self-adjoint compliance sensitivity — but it is valid only for compliance minimization under a single volume constraint. For general objectives/constraints on a fixed mesh, use the MMA driver `feax.gene.optimizer.run()` (see [Adaptive Topology Optimization](adaptive_topology_optimization.md)). For other objectives and constraints on the band, `feax.experimental.run_narrowband_mma` is a band-aware MMA driver built on the pure-JAX `feax.experimental.mma`, with the optimizer state kept on the full grid; `run_narrowband_multires(..., update="mma")` selects it in the multiresolution driver.
 :::
 
 `oc_update` itself is general and mesh-agnostic — any 1-D `rho`/`dc` (band or full mesh), with `dv` as the per-element volume weight:
@@ -318,7 +318,7 @@ The remaining bottleneck of a single-resolution loop is the **exploration phase*
 2. Seed each finer level by trilinearly upsampling the coarser density
 3. Run every finer level with `grid_update_start=0`, so it **never** solves the full grid — its peak is the band, not the domain
 
-This moves the resolution ceiling from O(domain) to O(band) — the giga-voxel enabler. A condensed driver for a 1200×300×300 cantilever (108M cells / 327M DOF):
+This moves the resolution ceiling from O(domain) to O(band) — the giga-voxel enabler. A condensed driver for a 1200×300×300 cantilever (108M cells / 326M DOF):
 
 ```python
 import numpy as onp
@@ -357,7 +357,7 @@ res = run_narrowband_multires(
 rho = res["x"]              # (NELX, NELY, NELZ) final density grid
 ```
 
-`build_fn(nx, ny, nz)` must return `dict(grid=, cmg=, keep=, load_fn=)` at any resolution — the key contract is that loads and supports are placed by *physical* location (here via grid-index predicates that scale with the dims), so every level is the same problem discretised differently. The result contains the finest density (`res["x"]`), the resolution ladder (`res["levels"]`), and per-level convergence history (`res["history"]`).
+`build_fn(nx, ny, nz)` must return `dict(grid=, cmg=, keep=, load_fn=)` at any resolution — the key contract is that loads and supports are placed by *physical* location (here via grid-index predicates that scale with the dims), so every level is the same problem discretized differently. The result contains the finest density (`res["x"]`), the resolution ladder (`res["levels"]`), and per-level convergence history (`res["history"]`).
 
 ## Practical Notes
 

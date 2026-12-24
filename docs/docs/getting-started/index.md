@@ -72,7 +72,7 @@ grads = grad_fn(traced_params)
 - **Time integration is user-driven**: FEAX provides pipeline abstractions (`ImplicitPipeline`, `ExplicitPipeline`) but does not include built-in adaptive error control or multi-rate schemes.
 - **Element order up to quadratic**: Linear (degree 1) and quadratic (degree 2) elements are supported. Cubic or higher-order elements are not.
 - **Fixed mesh**: The mesh topology must remain constant throughout JAX transformations. No adaptive remeshing or h-refinement during differentiation.
-- **Single machine**: No MPI or distributed computing support. Parallelism is limited to JAX's device-level parallelism (`vmap`).
+- **Single machine**: No MPI or multi-node support. On one machine, `vmap` batches solves, and the cuDSS direct solver can spread one factorization over several GPUs (`CUDSSOptions(devices=...)`, see [Multi-GPU direct solves](../examples/multi_gpu_direct.md)).
 
 ## Overview
 

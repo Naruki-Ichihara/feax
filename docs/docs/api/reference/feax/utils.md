@@ -67,7 +67,7 @@ class XDMFWriter()
 
 XDMF + HDF5 time-series writer.
 
-Streaming writer for optimisation / load-stepping runs where the
+Streaming writer for optimization / load-stepping runs where the
 mesh is fixed but many frames are saved.  The mesh is stored
 **once** in the companion HDF5 file; each call to
 :meth:`write_iteration` appends only the new field values.
@@ -127,8 +127,8 @@ Append one frame of field data.
 Parameters
 ----------
 - **time** (*float or int*): Frame time / iteration index.  Must be monotonically increasing across calls.
-- **cell_infos** (*list of (name, data), optional*): Cell-centred fields, shape ``(n_cells, ...)``.
-- **point_infos** (*list of (name, data), optional*): Node-centred fields, shape ``(n_points, ...)``.
+- **cell_infos** (*list of (name, data), optional*): Cell-centered fields, shape ``(n_cells, ...)``.
+- **point_infos** (*list of (name, data), optional*): Node-centered fields, shape ``(n_points, ...)``.
 
 
 #### zero\_like\_initial\_guess

@@ -18,12 +18,12 @@ How it is cut
   ``2**(L-1)`` (``L`` = multigrid levels). A fine cell and its coarse parent
   are then always in the same slab, on every level, so material coarsening and
   prolongation need no communication.
-* A node on a cut plane that both neighbouring slabs touch is held by both.
+* A node on a cut plane that both neighboring slabs touch is held by both.
   Vectors are kept *consistent*: both copies hold the full value. A slab
-  assembles the partial sum over its own cells, and one neighbour exchange
+  assembles the partial sum over its own cells, and one neighbor exchange
   (``ppermute``) adds the other slab&#x27;s part. Inner products count a shared
   node once (it is owned by the lower slab).
-* The 8-colour block Gauss-Seidel smoother does that exchange once per colour,
+* The 8-color block Gauss-Seidel smoother does that exchange once per color,
   restriction once per level; the iteration is the single-device one up to the
   order of floating-point sums.
 * The coarsest level is solved by a block-Jacobi PCG that is itself

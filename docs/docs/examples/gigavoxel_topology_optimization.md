@@ -1,6 +1,6 @@
-# Giga-voxel topology optimisation
+# Giga-voxel topology optimization
 
-The model on the front page is the GE jet engine bracket, optimised on a grid of
+The model on the front page is the GE jet engine bracket, optimized on a grid of
 $1536 \times 1024 \times 640 \approx 1.0\times10^9$ voxels of 0.12 mm, on one machine with
 four GPUs. This page explains how a billion-voxel design fits there, and what the picture
 shows.
@@ -13,8 +13,9 @@ shows.
 - **Material.** Ti-6Al-4V, $E = 110$ GPa, $\nu = 0.31$.
 - **Load case 3 of the challenge.** 9 500 lb on the pin bores at 42° from vertical. The bolt
   seats are clamped. The bolt volumes and a 2 mm shell around the pin bores are always solid.
-- **Objective.** Minimum compliance with 10% of the part's volume and a density filter of
-  1.5 mm, clipped to between 1.5 and 3 cells on each level. The design is updated by optimality criteria (OC) with the global volume constraint.
+- **Objective.** Minimum compliance with 10% of the part's volume and a sensitivity filter of
+  radius 1.5 mm, clipped to between 1.5 and 3 cells on each level (3 cells, 0.36 mm, on the
+  finest grid). The design is updated by optimality criteria (OC) with the global volume constraint.
 
 ## Why it fits: solve only where the material is
 
@@ -22,8 +23,9 @@ A dense design would store, mesh and solve all $10^9$ cells, about $3\times10^9$
 unknowns. Three choices keep the work proportional to the structure instead:
 
 1. **An implicit grid.** `StructuredGrid` computes connectivity and coordinates by index
-   arithmetic, so the background domain costs nothing to store. The design lives only on the
-   268 M cells inside the part, in a float32 array.
+   arithmetic, so the background domain costs nothing to store. The design variables are the
+   268 M cells inside the part; the density and sensitivity are kept as float32 arrays over
+   the whole grid on the first GPU.
 2. **A narrow band.** Each iteration solves only the cells that carry material, plus a margin,
    and treats the rest as void. At the end that was 30.0 M cells of the 268 M in the part. The
    band moves with the design: it is extracted again every iteration.
@@ -42,8 +44,8 @@ slabs along $x$, one per GPU, inside one process (`jax.shard_map`):
 - The cuts are cell planes chosen so that each slab holds its share of the band cells. Each cut
   is a multiple of $2^{L-1}$, so a fine cell and its coarse parents stay in the same slab on
   every multigrid level, and coarsening needs no communication.
-- A node on a cut belongs to both neighbouring slabs. Each slab sums over its own cells, and
-  one neighbour exchange (`ppermute`) adds the other side's part. Only the cut planes travel
+- A node on a cut belongs to both neighboring slabs. Each slab sums over its own cells, and
+  one neighbor exchange (`ppermute`) adds the other side's part. Only the cut planes travel
   between GPUs.
 - The coarsest level is solved by a block-Jacobi preconditioned CG that is itself
   distributed. There is no gather and no direct solver.
@@ -85,7 +87,7 @@ python -u docs/tools/ge_bracket_topopt.py --step ge_bracket_rotated_nonds.step -
 The driver needs gmsh to read the STEP. It writes, per level, the part's cell ids, the density
 at the saved iterations and `meta.json` with the grids and the history. Run with
 `XLA_PYTHON_CLIENT_PREALLOCATE=false`. Without `--slabs` the solve stays on one GPU. The
-driver's default optimiser is MMA with an
+driver's default optimizer is MMA with an
 additional local volume constraint, which grows a porous, bone-like infill.
 
 The front-page viewer is made from one saved iteration:

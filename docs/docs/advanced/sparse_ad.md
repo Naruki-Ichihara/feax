@@ -181,7 +181,7 @@ Swapping `DirectSolverOptions()` for `KrylovSolverOptions(solver="cg", ...)` giv
 When `fe.create_solver(..., projection=P)` is given a prolongation matrix (see [Periodic Boundary Conditions](periodic_boundary_conditions.md)), the solve happens in the reduced space. Two operator representations, chosen by `solver_options`:
 
 - **`KrylovSolverOptions`** (matrix-free): the reduced operator is applied as three matvecs $\mathbf{P}^T(\mathbf{J}(\mathbf{P} v))$ — never assembled. Fully traced, jit/vmap/grad-friendly. An AMG preconditioner for this solve, `fe.amg(problem, bc, tp, ..., projection=P)`, assembles the reduced operator once (as below) to build its hierarchy; the outer Krylov stays matrix-free.
-- **`DirectSolverOptions`** (assembled): the reduced pattern comes from the boolean triple product `asd.reduced_operator_pattern(P, asd.connectivity_pattern(problem))`, and the operator is materialized from its matrix-free action by `asd.operator_assembler` — `num_colors` matvec probes per assembly (roughly the max row nnz of the reduced pattern). The assembled operator is then factorized directly.
+- **`DirectSolverOptions`** (assembled): the reduced pattern comes from the boolean triple product `asd.reduced_operator_pattern(P, asd.connectivity_pattern(problem))`, and the operator is materialized from its matrix-free action by `asd.operator_assembler` — `num_colors` matvec probes per assembly (roughly the max row nnz of the reduced pattern). The assembled operator is then factorized directly. When the reduced pattern's widest row exceeds 512 nonzeros (`PROBE_MAX_ROW_NNZ`), too many probes would be needed, and the operator is built instead as the sparse product $\mathbf{P}^T\mathbf{J}\mathbf{P}$ of the assembled Jacobian (`asd.galerkin_assembler`).
 
 Periodic operators are symmetric after symmetric Dirichlet elimination, so the adjoint reuses the same operator, assembled at the converged state (never stale).
 
@@ -245,7 +245,8 @@ AMG is not a third solver family: it is a *preconditioner* for the matrix-free `
 P_amg = fe.amg(problem, bc, tp, fe.AMGOptions(
     near_nullspace="rigid_body",  # the key knob for elasticity
     cycle="V",                    # "V", "W", "F"
-    smoother_omega=0.67,          # damped Jacobi (undamped diverges on elasticity)
+    smoother_omega=4.0 / 3.0,     # damped Jacobi (the default; undamped diverges on elasticity)
+    smoother_withrho=True,        # divide omega by the spectral radius of D^-1 A on each level (default)
     smoother_sweeps=2,
     coarse_solver="pinv",         # "pinv", "lu", "qr", "jacobi"
     rebuild_every=None,           # Newton-only: hierarchy rebuild policy

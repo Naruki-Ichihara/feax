@@ -120,6 +120,9 @@ The `ImplicitPipeline` provides a structured interface for implicit time integra
 2. `step()` calls `self.solver(iv, state)` to solve the nonlinear system
 
 ```python
+import jax.random as random
+from feax.solvers.time_solver import ImplicitPipeline, TimeConfig, run
+
 class CahnHilliardPipeline(ImplicitPipeline):
 
     def build(self, mesh):
@@ -246,6 +249,6 @@ VTK files are saved to `examples/advance/data/vtk/` for visualization in ParaVie
 
 ## Notes
 
-- The FEniCS demo uses a $\theta$-method (Crank-Nicolson, $\theta = 0.5$) on both diffusion and reaction terms. This example uses backward Euler ($\theta = 1$), which is unconditionally stable and gives qualitatively identical spinodal decomposition behaviour.
+- The FEniCS demo uses a $\theta$-method (Crank-Nicolson, $\theta = 0.5$) on both diffusion and reaction terms. This example uses backward Euler ($\theta = 1$), which is unconditionally stable and gives qualitatively identical spinodal decomposition behavior.
 - Zero-flux (Neumann) boundary conditions are enforced naturally — no Dirichlet BCs are specified (`DirichletBCConfig([])`).
 - The initial condition uses a fixed random seed (`PRNGKey(42)`) for reproducibility.

@@ -300,6 +300,9 @@ When the cohesive energy reaches the total fracture work $\Gamma \cdot W$ (where
 Save VTK files with displacement and $\delta_\text{max}$ fields:
 
 ```python
+u = u_flat.reshape(-1, 3)                       # nodal displacement from the flat dofs
+d_max_full = np.zeros(len(mesh.points))              # delta_max on the interface nodes, zero elsewhere
+d_max_full = d_max_full.at[coh_bottom].set(delta_max).at[coh_top].set(delta_max)
 fe.utils.save_sol(
     mesh=mesh, sol_file='fracture3d.vtu',
     point_infos=[("displacement", u), ("delta_max", d_max_full[:, None])]

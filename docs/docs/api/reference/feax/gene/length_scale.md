@@ -13,14 +13,14 @@ Implements the two differentiable geometric constraints of
     https://doi.org/10.1016/j.cma.2015.05.003
 
 The idea, in one paragraph.  In a filter-and-project scheme the *filtered*
-field ``rho_tilde`` is smooth, so the centreline of a thin solid member is a
-local maximum of ``rho_tilde`` and the centreline of a thin void gap is a local
+field ``rho_tilde`` is smooth, so the centerline of a thin solid member is a
+local maximum of ``rho_tilde`` and the centerline of a thin void gap is a local
 minimum -- in both cases ``grad rho_tilde = 0``.  Those stationary points are
 the &quot;inflection regions&quot; of the paper.  A member is at least as wide as the
 length scale implied by the threshold ``eta_e`` exactly when ``rho_tilde`` at
-its centreline has already reached ``eta_e``; a gap is wide enough when
-``rho_tilde`` at its centreline has dropped below ``eta_d``.  So it is enough
-to (a) mark the stationary points and (b) penalise the ones that fail the
+its centerline has already reached ``eta_e``; a gap is wide enough when
+``rho_tilde`` at its centerline has dropped below ``eta_d``.  So it is enough
+to (a) mark the stationary points and (b) penalize the ones that fail the
 threshold test.
 
 Marking is done with the structural indicators, Eqs. (8-9)::
@@ -49,7 +49,7 @@ exist; it does not reward making them disappear, because removing a member
 that the objective wants costs the objective.
 
 Both are evaluated at the quadrature points of the mesh rather than at element
-centres, so the aggregation is a proper volume integral and the result does not
+centers, so the aggregation is a proper volume integral and the result does not
 change when the mesh is graded.  On a uniform mesh this reduces to the paper&#x27;s
 element sum.
 
@@ -61,7 +61,7 @@ element sum.
    generate a meaningful topology at the end.&quot; (Section 3.)
 
 .. warning::
-   ``g_s`` and ``g_v`` are ``O(1e-7)``.  Feeding them to an optimiser as
+   ``g_s`` and ``g_v`` are ``O(1e-7)``.  Feeding them to an optimizer as
    ``g - eps`` gives a constraint whose multiplier is ``1e7`` times the
    objective&#x27;s scale, which breaks MMA&#x27;s elastic penalty.  Pass
    ``g / eps - 1`` instead; :func:``6 returns
@@ -91,7 +91,7 @@ def minimum_width(radius: float, eta: float) -> float
 Minimum member width for a **linear hat** filter of radius ``R``.
 
 For a 1-D linear hat filter of radius ``R``, a solid bar of half-width
-``a`` filters to ``rho_tilde(centre) = 1 - (1 - a/R)^2``.  Requiring that
+``a`` filters to ``rho_tilde(center) = 1 - (1 - a/R)^2``.  Requiring that
 to reach ``eta`` gives ``a = R (1 - sqrt(1 - eta))``, so
 
     w_min = 2 R (1 - sqrt(1 - eta)).
@@ -122,7 +122,7 @@ Minimum member width for a **Helmholtz** filter of parameter ``r``.
 
 The 1-D Green&#x27;s function of ``rt - r^2 grad^2 rt = rho`` is the exponential
 kernel ``exp(-|d|/r) / (2r)``, so a solid bar of half-width ``a`` filters to
-``rho_tilde(centre) = 1 - exp(-a/r)``.  Requiring that to reach ``eta``:
+``rho_tilde(center) = 1 - exp(-a/r)``.  Requiring that to reach ``eta``:
 
     w_min = 2 r ln(1 / (1 - eta)).
 
@@ -155,7 +155,7 @@ Relaxation ``eps`` of Eq. (12) for a filter radius of ``r`` elements.
 ``g_s`` and ``g_v`` never reach zero: with a finite ``c`` the indicators
 keep small values outside the stationary regions, so the equality
 constraints of Eqs. (10-11) are relaxed to ``g &lt;= eps``.  How much slack is
-needed depends on how well the discretisation resolves the filter, i.e. on
+needed depends on how well the discretization resolves the filter, i.e. on
 ``r = R / h`` -- a coarse filter needs more.
 
 This interpolates the paper&#x27;s Fig. 8, which records the working ``eps``
@@ -234,8 +234,8 @@ Parameters
 - **filter_radius** (*float*): The **hat-filter-equivalent** radius ``R`` in physical units.  For a Helmholtz filter pass ``helmholtz_equivalent_radius(r)``, not ``r``.
 - **c** (*float, optional*): Decay rate of the indicators.  Default ``r**4`` with ``r = R / h``, the paper&#x27;s recommendation (Section 3), validated there for ``r`` in ``[3, 10]``.  Workable range ``[0.4, 1.4] * r**4``.  Too large and the indicators vanish at the very regions they should mark; too small and they bleed into non-stationary regions.
 - **element_size** (*float, optional*): ``h``, used only to form ``r = R / h`` and to make the gradient dimensionless.  Defaults to the mean element size implied by the mesh volume, which is exact for a uniform mesh.
-- **field** (*{`&quot;node&quot;, &quot;cell&quot;`}*): Whether the density fields are given per node or per element.  Element fields are piecewise constant, so their gradient vanishes INSIDE every element and the indicators would mark the whole domain.  For ``&quot;cell&quot;`` the field is therefore first recovered to the nodes by a volume-weighted average and the gradient taken from that, which is the continuum analogue of the finite differences the paper takes between neighbouring elements.  ``rho_tilde`` and ``rho_bar`` themselves are still used at their own resolution.
-- **mask** (*array of shape (num_nodes,) or (num_cells,), optional*): Weight in ``[0, 1]`` restricting the integral to the design region. Pass the design mask when the model has passive solid or void regions: their filtered field is not under the optimiser&#x27;s control, so including them only injects a constant violation.
+- **field** (*{`&quot;node&quot;, &quot;cell&quot;`}*): Whether the density fields are given per node or per element.  Element fields are piecewise constant, so their gradient vanishes INSIDE every element and the indicators would mark the whole domain.  For ``&quot;cell&quot;`` the field is therefore first recovered to the nodes by a volume-weighted average and the gradient taken from that, which is the continuum analogue of the finite differences the paper takes between neighboring elements.  ``rho_tilde`` and ``rho_bar`` themselves are still used at their own resolution.
+- **mask** (*array of shape (num_nodes,) or (num_cells,), optional*): Weight in ``[0, 1]`` restricting the integral to the design region. Pass the design mask when the model has passive solid or void regions: their filtered field is not under the optimizer&#x27;s control, so including them only injects a constant violation.
 
 
 Returns
@@ -294,7 +294,7 @@ reference to gradients or stationary points.
 
 The aggregate is a p-norm and NOT a volume average, which matters more than
 it looks.  Averaged, a violation confined to a few elements is divided by
-the whole domain: an optimiser handed that constraint finds a string of
+the whole domain: an optimizer handed that constraint finds a string of
 beads joined by one-element necks, because the necks are too small a
 fraction to register.  Measured here, exactly that happened -- the design
 came out in eight pieces with a 1 mm neck against an 8 mm target while the
@@ -302,12 +302,12 @@ averaged constraint sat at 0.9998 of its bound, tuned to four digits. The
 p-norm is insensitive to how much domain surrounds the violation.
 
 Erosion and dilation are made differentiable by the usual log-sum-exp
-softening over the disc neighbourhood, which is one sparse mat-vec each::
+softening over the disc neighborhood, which is one sparse mat-vec each::
 
     erode(rho)  = -log( W exp(-k rho) ) / k
     dilate(rho) =  log( W exp( k rho) ) / k
 
-with ``W`` the row-normalised indicator of &quot;within w/2&quot;.  As ``k`` grows
+with ``W`` the row-normalized indicator of &quot;within w/2&quot;.  As ``k`` grows
 these approach the true min and max; ``k = 24`` recovers a step edge to
 about 3% while keeping the gradient usable.
 
@@ -325,6 +325,6 @@ Returns
 -------
 callable
     ``fn(rho) -&gt; (g_solid, g_void)``, both scalars, differentiable in
-    ``rho``.  Scale them by an ``eps`` before handing them to an optimiser,
+    ``rho``.  Scale them by an ``eps`` before handing them to an optimizer,
     as with the geometric pair.
 

@@ -38,7 +38,7 @@ right = lambda point: np.isclose(point[0], L,  tol)
 
 ## Problem Definition
 
-Implement `get_energy_density` to return the strain-energy density $\psi(\nabla u)$, and `get_surface_maps` to define the traction. FEAX differentiates the energy internally to obtain the residual and tangent, so you only supply the scalar energy:
+Implement `get_energy_density` to return the strain-energy density $\psi(\nabla u)$, and `get_surface_maps` to define the traction. FEAX adds the surface map to the residual, so a returned vector $\mathbf{t}$ acts as the applied traction $-\mathbf{t}$: the map below, with a positive `traction_mag`, pushes the free end in $-z$. FEAX differentiates the energy internally to obtain the residual and tangent, so you only supply the scalar energy:
 
 ```python
 class LinearElasticity(fe.problem.Problem):
@@ -93,15 +93,20 @@ Surface variables are provided as a list of tuples, with each tuple correspondin
 `DirectSolverOptions` automatically selects the best available backend (cuDSS on GPU, sparse direct on CPU):
 
 ```python
+ts = fe.TracedStructure.from_problem(problem)   # mesh-sized arrays as runtime arguments
+
 solver_opts = fe.DirectSolverOptions()
 solver = fe.create_solver(
     problem, bc,
     solver_options=solver_opts,
     linear=True,
-    traced_params=traced_params
+    traced_params=traced_params,
+    traced_structure=ts,
 )
 initial = fe.zero_like_initial_guess(problem, bc)
 ```
+
+`fe.TracedStructure` holds the mesh-dependent arrays of the problem; passing it to `create_solver` and to every call keeps them out of any compiled program (see [JIT Transform](./jit_transform.md)).
 
 `linear=True` performs a single linear solve. Use the default `linear=False` for nonlinear (Newton) problems.
 
@@ -109,7 +114,7 @@ initial = fe.zero_like_initial_guess(problem, bc)
 
 ```python
 def solve_forward(iv):
-    return solver(iv, initial)
+    return solver(iv, initial, traced_structure=ts)
 
 sol          = solve_forward(traced_params)
 displacement = problem.unflatten_fn_sol_list(sol)[0]
@@ -176,12 +181,13 @@ bc = bc_config.create_bc(problem)
 traction_array = fe.TracedParams.create_uniform_surface_var(problem, traction)
 traced_params  = fe.TracedParams(volume_vars=(), surface_vars=[(traction_array,)])
 
+ts          = fe.TracedStructure.from_problem(problem)
 solver_opts = fe.DirectSolverOptions()
-solver      = fe.create_solver(problem, bc, solver_options=solver_opts,
-                               linear=True, traced_params=traced_params)
+solver      = fe.create_solver(problem, bc, solver_options=solver_opts, linear=True,
+                               traced_params=traced_params, traced_structure=ts)
 initial     = fe.zero_like_initial_guess(problem, bc)
 
-sol          = solver(traced_params, initial)
+sol          = solver(traced_params, initial, traced_structure=ts)
 displacement = problem.unflatten_fn_sol_list(sol)[0]
 
 data_dir = os.path.join(os.path.dirname(__file__), 'data')

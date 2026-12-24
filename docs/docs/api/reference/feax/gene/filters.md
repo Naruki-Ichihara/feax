@@ -210,7 +210,7 @@ where w_ij is a distance-based weight function.
 **Notes**:
 - This filter is linear and does not require solving a PDE
 - The cone weight function (default) is most common in literature
-- The weights hold every neighbour pair within the radius: ~(4/3 pi (r/h)^3)
+- The weights hold every neighbor pair within the radius: ~(4/3 pi (r/h)^3)
 entries per node in 3-D
 - The filter preserves the integral of the density field (mass conservation)
 
@@ -268,7 +268,7 @@ H(ρ) = (tanh(β η) + tanh(β (ρ - η))) / (tanh(β η) + tanh(β (1 - η))),
 
 (Wang, Lazarov &amp; Sigmund 2011). H(0) = 0 and H(1) = 1 exactly for every
 β, so a void / solid design field stays void / solid however soft the
-projection is; the unnormalised (tanh(β(ρ - η)) + 1) / 2 gives
+projection is; the unnormalzsed (tanh(β(ρ - η)) + 1) / 2 gives
 H(0) = 0.12 at β = 2. H(η) = tanh(β η) / (tanh(β η) + tanh(β (1 - η))),
 i.e. 1/2 for η = 1/2.
 

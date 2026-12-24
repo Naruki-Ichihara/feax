@@ -36,7 +36,7 @@ result = run(MyPipeline(), mesh, max_iter=300)
 def constraint(target: float, type: str = 'le', tol: float = 0.0)
 ```
 
-Mark a ``Pipeline`` method as an optimisation constraint.
+Mark a ``Pipeline`` method as an optimization constraint.
 
 Parameters
 ----------
@@ -51,7 +51,7 @@ Parameters
 class Pipeline(ABC)
 ```
 
-Abstract base class for topology optimisation pipelines.
+Abstract base class for topology optimization pipelines.
 
 Subclass and implement :meth:`build` and :meth:`objective`.
 Add constraints by decorating methods with :func:`constraint`.
@@ -80,7 +80,7 @@ Store results as instance attributes for use in
 def objective(rho, **params) -> float
 ```
 
-Objective function to minimise.
+Objective function to minimize.
 
 Parameters
 ----------
@@ -97,7 +97,7 @@ scalar
 def filter(rho)
 ```
 
-Density filter for visualisation and field transfer.
+Density filter for visualization and field transfer.
 
 Override to apply filtering.  The default is the identity.
 
@@ -195,7 +195,7 @@ Parameters
 - **save_every** (*int*): Write a VTU snapshot every N iterations.
 - **rho_init** (*ndarray, optional*): Initial density field.  Default: uniform at 0.5.
 - **rho_bounds** (*(float, float)*): Lower and upper bounds for design variables.
-- **passive_solid** (*int ndarray, optional*): Node indices held SOLID (design var pinned to 1.0, excluded from the optimisation): the MMA lower=upper bound is set to 1.0 there and the initial value is forced to 1.0. The pipeline still receives the full density vector. Indices refer to the initial mesh; ignored after an adaptive remesh changes the node count.
+- **passive_solid** (*int ndarray, optional*): Node indices held SOLID (design var pinned to 1.0, excluded from the optimization): the MMA lower=upper bound is set to 1.0 there and the initial value is forced to 1.0. The pipeline still receives the full density vector. Indices refer to the initial mesh; ignored after an adaptive remesh changes the node count.
 - **passive_void** (*int ndarray, optional*): Node indices held VOID (design var pinned to the lower bound), same mechanism as ``passive_solid``.
 - **jit** (*bool*): JIT-compile objective and constraints (default ``True``).
 

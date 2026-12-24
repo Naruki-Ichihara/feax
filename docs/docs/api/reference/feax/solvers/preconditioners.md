@@ -186,7 +186,7 @@ Parameters
 - **coarse_solver** (*str, default &quot;pinv&quot;*): AMJax coarse-grid solver (&quot;pinv&quot;, &quot;lu&quot;, &quot;qr&quot;, &quot;jacobi&quot;).
 - **strength** (*float, optional*): SA strength-of-connection threshold (PyAMG default when None).
 - **block_size** (*int, optional*): Size of the nodal blocks the aggregation works on. ``None`` (default): the number of components of a single vector field (3 for 3D elasticity), else 1. Matters together with ``strength``.
-- **prolongation** (*str, default &quot;jacobi&quot;*): How the tentative prolongation is smoothed: ``&quot;jacobi&quot;`` (PyAMG default) or ``&quot;energy&quot;`` (energy minimisation, 4 CG steps). On stretched elements ``&quot;energy&quot;`` with ``strength`` around 0.1 keeps the coarse levels small.
+- **prolongation** (*str, default &quot;jacobi&quot;*): How the tentative prolongation is smoothed: ``&quot;jacobi&quot;`` (PyAMG default) or ``&quot;energy&quot;`` (energy minimization, 4 CG steps). On stretched elements ``&quot;energy&quot;`` with ``strength`` around 0.1 keeps the coarse levels small.
 - **rebuild_every** (*int or None, default None*): Newton-only: how often to rebuild the hierarchy from the *current* tangent during a nonlinear solve (the near-null-space is always reused).
 - **lag_tol** (*float, default 1e-3*): Adaptive-lag trigger: rebuild when the per-step linear solve&#x27;s relative residual exceeds this.
 

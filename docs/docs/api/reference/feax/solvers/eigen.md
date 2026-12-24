@@ -54,7 +54,7 @@ Solve the generalized symmetric eigenproblem ``A x = λ B x`` (``B ≻ 0``).
 
 Parameters
 ----------
-- **A** (*(n, n) array*): Symmetric matrix (symmetrised internally for round-off).
+- **A** (*(n, n) array*): Symmetric matrix (symmetrized internally for round-off).
 - **B** (*(n, n) array*): Symmetric positive-definite matrix.
 
 

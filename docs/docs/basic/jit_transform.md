@@ -103,8 +103,8 @@ solver = fe.create_solver(
 initial = fe.zero_like_initial_guess(problem, bc)
 ```
 
-`create_solver` returns a differentiable callable (a `custom_vjp`) that can be
-called eagerly or under `jax.jit`. There is no "jit solver" to construct; the
+`create_solver` returns a `fe.Solver`: a callable that wraps a differentiable solve
+(a `custom_vjp`), returns a `fe.Solution`, and can be called eagerly or under `jax.jit`. There is no "jit solver" to construct; the
 transformation is applied where the solver is **called**:
 
 ```python

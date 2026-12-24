@@ -314,7 +314,7 @@ Per-cell, per-ply thermal-expansion (CTE) tensor with Clairaut winding.
 
 Thermal analogue of :func:`create_winding_ply_stiffness`: each shell ply&#x27;s CTE
 is rotated into the **same** wall triad / winding frame used for the stiffness,
-so the anisotropic contraction (small ``α₁`` along the fibre, large ``α₂``
+so the anisotropic contraction (small ``α₁`` along the fiber, large ``α₂``
 transverse) follows the winding direction. Fill cells (if ``fill_alpha`` is
 given) take the isotropic ``fill_alpha`` for every ply.
 
@@ -325,7 +325,7 @@ points and multiply by the temperature change ``ΔT`` to get ``ε_th = α·ΔT``
 Parameters
 ----------
 - **copv_mesh** (*DoubleWallCopvMesh*): The generated mesh (provides cell geometry and zone labels).
-- **ply_alpha** (*(3, 3) array*): Single-ply CTE tensor in ply (material) axes, fibre = 1-axis, e.g. ``transverse_isotropic_cte_3d(alpha_1, alpha_2)``.
+- **ply_alpha** (*(3, 3) array*): Single-ply CTE tensor in ply (material) axes, fiber = 1-axis, e.g. ``transverse_isotropic_cte_3d(alpha_1, alpha_2)``.
 - **layup** (*sequence of ``(kind, sign)``*): Per-ply stacking, identical to :func:`create_winding_ply_stiffness` so the CTE and stiffness frames stay in lock-step.
 - **fill_alpha** (*(3, 3) array, optional*): Isotropic fill CTE. If ``None`` every cell is treated as a shell.
 - **drop_dome_hoop** (*bool*): Re-orient hoop plies on the dome as helical continuations (default ``True``); must match the value used for the stiffness.
@@ -348,7 +348,7 @@ def cell_fiber_directions(copv_mesh: DoubleWallCopvMesh,
 Per-cell, per-ply primary fiber direction in **global** coordinates.
 
 Uses the same orientation as :func:`create_winding_ply_stiffness` (so the
-vectors visualise the laminate actually assembled). Fill cells carry no
+vectors visualize the laminate actually assembled). Fill cells carry no
 fibers and are zeroed when ``shell_only`` (the default).
 
 Returns
@@ -386,7 +386,7 @@ def save_orientation_vtk(copv_mesh: DoubleWallCopvMesh,
                          drop_dome_hoop: bool = True) -> None
 ```
 
-Write a VTU visualising the fiber orientation of the COPV laminate.
+Write a VTU visualizing the fiber orientation of the COPV laminate.
 
 The output carries, as **cell** data (view as glyphs in ParaView):
 
@@ -397,7 +397,7 @@ The output carries, as **cell** data (view as glyphs in ParaView):
 
 In ParaView: open the ``.vtu``, ``Glyph`` filter, orient by e.g.
 ``fiber_ply0`` to see the winding (steepening over the dome, hoop on the
-cylinder), and colour by ``winding_angle_deg`` or ``zone``.
+cylinder), and color by ``winding_angle_deg`` or ``zone``.
 
 Parameters
 ----------
