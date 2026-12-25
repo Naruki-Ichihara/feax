@@ -507,6 +507,21 @@ With `DirectSolverOptions`, the extra term's sparsity is detected once via autom
 
 Requirements: `extra_residual_fn` needs the nonlinear path (`linear=False`) and either `KrylovSolverOptions` or `DirectSolverOptions`; it cannot be combined with `projection`. Dirichlet rows of the extra residual are zeroed automatically.
 
+## Pure-Neumann problems: `nullspace="constant"`
+
+A scalar diffusion problem with only flux (Neumann) boundaries, such as heat conduction with a prescribed heat flow or the forward model of electrical impedance tomography, has no unique solution: adding a constant to `u` on a connected piece of the mesh changes nothing. Pass `nullspace="constant"` with an empty `DirichletBC`:
+
+```python
+bc = fe.DirichletBCConfig([]).create_bc(problem)
+solver = fe.create_solver(problem, bc, linear=True, traced_params=tp,
+                          nullspace="constant")
+u = solver(tp)          # ∫u dΩ = 0 on every connected piece
+```
+
+The solver pins one node per connected piece to zero, an ordinary Dirichlet row, so the system is nonsingular and every backend applies: cuDSS, CHOLMOD and UMFPACK, CG with Jacobi or AMG, and the Newton path. It then shifts each piece to zero mean, `u ← u − Σ mᵢuᵢ / Σ mᵢ` with nodal weights `mᵢ = ∫φᵢ dΩ`. The shift is linear, so `jax.grad`, `jax.jit`, `jax.vmap` and `fe.vmap` work as usual.
+
+The load must be compatible on each piece, `∫f dΩ + ∮g dΓ = 0`, as the continuous problem requires; then the result is the exact zero-mean solution, whichever node was pinned. An incompatible load has no solution, and the pinned solve returns one that absorbs the mismatch at the pinned node. The option is for one scalar field (`vec=1`); a vector problem without supports, such as free-floating elasticity, has rigid-body modes rather than constants. The call-time `bc=` override is refused, since there are no Dirichlet values to replace. See `examples/basic/eit.py`.
+
 ## Periodic Boundary Conditions: the reduced solver
 
 Periodic constraints are imposed with a prolongation matrix `P` that maps a reduced (independent) DOF vector to the full DOF vector, `u = P · u_reduced`. Pass it via `projection=`:

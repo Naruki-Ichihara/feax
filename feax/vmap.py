@@ -198,6 +198,10 @@ class BatchedSolver:
             raise ValueError("factors= applies to an lhs CG batch with fe.shared_factor().")
         else:
             U, info = self._fn(traced_params, initial_guess, traced_structure, factors, **kw)
+        null = getattr(self.solver, "nullspace", None)
+        if null is not None:
+            # idempotent: a path that already gauged each case is unchanged
+            U = null.gauge(U)
         if self.solver.return_solution:
             U = Solution(U, self.solver.layout)
         return (U, info) if self.return_info else U

@@ -83,6 +83,7 @@ class Solver:
                             for fe_, v_ in zip(problem.fes, problem.vec))
         self._res_fn = None
         self._J_fn = None
+        self.nullspace = None  # a ConstantNullspace when nullspace="constant"
 
     def __call__(self, *args, **kwargs):
         from .solution import Solution
@@ -129,6 +130,7 @@ def create_solver(
     return_solution: bool = True,
     preconditioner=None,
     adjoint_preconditioner=None,
+    nullspace: Optional[str] = None,
 ) -> Callable:
     """Create a differentiable solver with custom VJP for gradient computation.
 
@@ -274,6 +276,16 @@ def create_solver(
     adjoint_preconditioner : callable, optional
         The same for the adjoint (backward-pass) solve. Defaults to
         ``preconditioner`` when the adjoint solve is Krylov.
+    nullspace : {None, "constant"}, optional
+        ``"constant"`` solves a scalar pure-Neumann problem (no Dirichlet
+        condition; ``bc`` must be empty), whose solution is defined only up to
+        a constant on each connected piece of the mesh. One node per piece is
+        pinned to zero, so every solver backend applies, and the result is
+        shifted to zero mean, ``integral(u) = 0``, on each piece. Exact for a
+        compatible load (``integral(f) + integral(g) = 0`` per piece);
+        differentiable, and works with ``jax.jit`` / ``jax.vmap`` /
+        :func:`feax.vmap`. The call-time ``bc=`` override is not accepted.
+        See :mod:`feax.solvers.nullspace`.
 
     Returns
     -------
@@ -331,10 +343,29 @@ def create_solver(
     _reduced_newton = projection is not None and newton_options is not None and not linear
     _reduced_linear = projection is not None and not _reduced_newton
 
+    _null = None
+    if nullspace is not None:
+        if nullspace != "constant":
+            raise ValueError(f"nullspace must be None or 'constant', got {nullspace!r}.")
+        from .solvers.nullspace import ConstantNullspace, check_constant_nullspace
+        check_constant_nullspace(problem, bc, projection)
+        _null = ConstantNullspace(problem)
+        bc = _null.bc
+
     def _wrap(solver_fn):
         """Wrap the solve function in a :class:`Solver` carrying its metadata
         (the resolved options are read when this is called)."""
-        return Solver(
+        if _null is not None:
+            inner = solver_fn
+
+            def solver_fn(*args, bc=None, **kwargs):
+                if len(args) > 2:
+                    bc, args = args[2], args[:2] + (None,) + args[3:]
+                if bc is not None:
+                    raise ValueError("a nullspace='constant' solver has no Dirichlet values "
+                                     "to replace: do not pass bc=.")
+                return _null.gauge(inner(*args, **kwargs))
+        out = Solver(
             solver_fn, problem=problem, bc=bc, options=linear_options,
             adjoint_options=adjoint_linear_options, linear=bool(linear or _reduced_linear),
             symmetric_elimination=symmetric_elimination, sample_params=traced_params,
@@ -345,6 +376,8 @@ def create_solver(
             traced_newton=(not linear and projection is None and extra_residual_fn is None
                            and not (isinstance(preconditioner, AMGPreconditioner)
                                     and preconditioner.rebuild_every != 0)))
+        out.nullspace = _null
+        return out
 
     # SolverOptions is now deprecated
     if isinstance(linear_options, SolverOptions) or isinstance(adjoint_linear_options, SolverOptions):
