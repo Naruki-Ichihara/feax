@@ -1,0 +1,147 @@
+---
+slug: lambda-cloud
+title: "Rent a GPU, solve in minutes: FEAX on Lambda Cloud"
+authors: [ichihara]
+tags: [cloud, cudss, multi-gpu]
+image: /img/articles/lambda_card.webp
+description: From a fresh Lambda Cloud instance to a large direct solve on an H100 with one docker pull, and up to a billion-voxel design on one 4 × H100 node.
+---
+
+import CloudArt from '@site/src/components/CloudArt';
+
+A finite element model that outgrows a workstation usually means a queue: an account on
+a cluster, a module system, an MPI stack that has to match it. FEAX needs none of that. It
+ships as a container image with JAX, the CUDA libraries and cuDSS, NVIDIA's sparse direct
+solver, already inside, and a Lambda Cloud instance already has Docker and the NVIDIA
+Container Toolkit. A rented GPU is therefore ready for a large solve after one
+`docker pull`. This article walks through that path on [Lambda Cloud](https://lambda.ai/),
+from launching an instance to the first answer, and then up to one 4 × H100 node.
+
+{/* truncate */}
+
+<figure className="fx-figure fx-cloud-figure">
+  <CloudArt />
+  <figcaption>The whole setup: an ssh session from your laptop to a rented GPU instance, and the FEAX container pulled into it from GitHub's container registry.</figcaption>
+</figure>
+
+## Launch an instance
+
+In the Lambda Cloud console, add an SSH public key, then launch a GPU instance with it.
+The default image is Ubuntu with Lambda Stack, which already has the NVIDIA driver,
+Docker and the NVIDIA Container Toolkit, everything the FEAX image needs from the host.
+Log in as `ubuntu`:
+
+```bash
+ssh ubuntu@<instance-ip>
+nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+```
+
+Lambda bills an instance until it is terminated, not when it is idle, so the last step
+of every session is to terminate it in the console.
+
+## Pull the image
+
+FEAX's images are published on GitHub's container registry, built for amd64 and arm64.
+The `cuda13` image has JAX on CUDA 13, FEAX and cuDSS with its
+[spineax](https://github.com/Naruki-Ichihara/spineax) bindings; the driver comes from the
+host. Pull it and check that it sees the GPU:
+
+```bash
+docker pull ghcr.io/naruki-ichihara/feax:cuda13
+docker run --rm --gpus all ghcr.io/naruki-ichihara/feax:cuda13 \
+    python -c "import jax, feax; print(feax.__version__, jax.devices())"
+```
+
+The download is about 3 GB, almost all of it the CUDA libraries. Nothing is installed on
+the instance itself and nothing is compiled. If `docker` asks for root, prefix `sudo`, or
+add `ubuntu` to the `docker` group once with `sudo usermod -aG docker ubuntu` and log in
+again.
+
+The tags `cuda13` and `cuda13-full` follow the latest release; `cuda13-full` adds
+meshing (gmsh, TetGen), I/O and plotting. Pin a release with its version, for example
+`ghcr.io/naruki-ichihara/feax:1.1.0-cuda13`, to rerun the same stack later.
+
+## The first answer
+
+The script below, `first_solve.py`, is what a new user would run first: a 4 : 1 : 1 cantilever of
+N × N/4 × N/4 HEX8 cells, clamped at one end, loaded at the other, and solved with the
+cuDSS direct solver. It prints the time from its first line, before `import jax`, to the answer,
+so import, meshing, assembly, compilation, factorization and the solve are all counted.
+
+```python
+import time
+T0 = time.perf_counter()
+import sys
+import jax
+jax.config.update("jax_enable_x64", True)
+import jax.numpy as jnp
+import numpy as np
+import feax as fe
+
+n = int(sys.argv[1]); nx, ny, nz = n, n // 4, n // 4
+lx, ly, lz = 4.0, 1.0, 1.0
+nu = 0.3
+
+class LinearElasticity(fe.Problem):
+    def get_tensor_map(self):
+        def stress(u_grad, E):
+            mu = E / (2. * (1. + nu)); lam = E * nu / ((1. + nu) * (1. - 2. * nu))
+            eps = 0.5 * (u_grad + u_grad.T)
+            return lam * jnp.trace(eps) * jnp.eye(3) + 2. * mu * eps
+        return stress
+    def get_surface_maps(self):
+        return [lambda u, x, t: jnp.array([0., 0., t])]
+
+mesh = fe.StructuredGrid((nx, ny, nz), spacing=(lx / nx, ly / ny, lz / nz)).to_mesh()
+problem = LinearElasticity(mesh, vec=3, dim=3, ele_type="HEX8",
+                           location_fns=[lambda p: jnp.isclose(p[0], lx, 1e-5 + 0.5 * lx / nx)])
+bc = fe.DirichletBCConfig([fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[0], 0., 1e-5),
+                                              component="all", value=0.)]).create_bc(problem)
+E = fe.TracedParams.create_node_var(problem, 70e3)
+surf = [(fe.TracedParams.create_uniform_surface_var(problem, -1e-3),)]
+tp = fe.TracedParams(volume_vars=(E,), surface_vars=surf)
+solver = fe.create_solver(problem, bc, solver_options=fe.DirectSolverOptions(),
+                          linear=True, traced_params=tp, return_solution=False)
+u0 = fe.zero_like_initial_guess(problem, bc)
+solve = jax.jit(lambda tp: solver(tp, u0))
+u = np.asarray(solve(tp))
+print(f"N={n} dof={u.size:,}  first answer {time.perf_counter() - T0:.1f} s")
+```
+
+Run it from the directory that holds it, mounted at `/work`, the image's working
+directory:
+
+```bash
+docker run --rm --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda13 \
+    python first_solve.py 256
+```
+
+Anything the script writes under `/work` lands in that directory on the instance.
+
+After the first call the solver is compiled, and the same function with new parameters
+(a new load, a new modulus field) costs only the factorization and solve.
+
+## Scaling up: one node, four GPUs
+
+When one GPU's memory is not enough, a larger instance gives a single direct solve
+several GPUs. cuDSS's multi-GPU mode factorizes one system across them, turned on with
+one option. `--gpus all` already gives the container every GPU of the instance:
+
+```python
+gpus = fe.CUDSSOptions(devices=(0, 1, 2, 3))
+opts = fe.DirectSolverOptions(solver="cudss", cudss_options=gpus)
+```
+
+How far that reaches on 4 × H100 is measured in
+[One direct solve on several GPUs](/examples/multi_gpu_direct). The same kind of node ran
+the [giga-voxel topology optimization](/examples/gigavoxel_topology_optimization) of the GE
+jet engine bracket: 1.01 billion voxels and 3.03 billion unknowns on the finest level, about
+5.4 minutes per design iteration on 4 × H100.
+
+## Checklist
+
+1. Add an SSH key in the Lambda Cloud console and launch a GPU instance with it.
+2. `ssh ubuntu@<ip>`, then `docker pull ghcr.io/naruki-ichihara/feax:cuda13`.
+3. `docker run --rm --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda13 python your_script.py`.
+   Copy results back with `scp` or `rsync`.
+4. Terminate the instance.

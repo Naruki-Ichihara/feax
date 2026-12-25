@@ -1,0 +1,292 @@
+/* Articles: an editorial page. One centred column of text, figures wider than it,
+   numbered sections, a numbered reference list. */
+
+html.blog-wrapper {
+  --fx-article-col: 700px;
+  --fx-article-wide: 1040px;
+  --fx-article-muted: #5f6268;
+  --fx-article-rule: rgba(23, 24, 27, 0.12);
+}
+html[data-theme='dark'].blog-wrapper {
+  --fx-article-muted: #a3a6ad;
+  --fx-article-rule: rgba(255, 255, 255, 0.12);
+}
+
+.fx-article-shell {
+  width: 100%;
+  max-width: calc(var(--fx-article-col) + 3rem);
+  margin: 0 auto;
+  padding: 5rem 1.5rem 6rem;
+}
+
+/* ---- Header ---------------------------------------------------------------- */
+/* With a front-matter image: the image as a banner the width of the window, cut to a
+   limited height, and the headline below it at the left of the wide measure. */
+html.blog-post-page .main-wrapper { overflow-x: clip; }
+.fx-article-header--banner {
+  text-align: left;
+}
+.fx-article-banner {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-top: -5rem;              /* up to the navbar: cancels the shell's top padding */
+  height: clamp(180px, 28vw, 380px);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.fx-article-header--banner .fx-article-headline {
+  text-align: left;
+  width: min(var(--fx-article-wide), calc(100vw - 3rem));
+  margin-left: 50%;
+  transform: translateX(-50%);
+  margin-top: 2.4rem;
+}
+.fx-article-header--banner .fx-article-eyebrow,
+.fx-article-header--banner .fx-article-byline { justify-content: flex-start; }
+.fx-article-header--banner .fx-article-title { margin-left: 0; max-width: 22ch; }
+.fx-article-header--banner .fx-article-dek { margin-left: 0; }
+
+.fx-article-header {
+  text-align: center;
+  margin-bottom: 3.5rem;
+}
+.fx-article-eyebrow {
+  display: flex;
+  justify-content: center;
+  gap: 1.1rem;
+  font-size: 0.92rem;
+  color: var(--fx-article-muted);
+}
+.fx-article-eyebrow a {
+  color: var(--fx-article-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--fx-article-rule);
+}
+.fx-article-eyebrow a:hover { color: var(--ifm-color-primary); }
+.fx-article-title {
+  margin: 1.4rem auto 0;
+  max-width: 18ch;
+  font-family: var(--fx-display-font);
+  font-weight: 400;
+  font-size: clamp(2.4rem, 5.2vw, 4.2rem);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+}
+.fx-article-dek {
+  margin: 1.4rem auto 0;
+  max-width: 34em;
+  font-size: 1.2rem;
+  line-height: 1.55;
+  color: var(--fx-article-muted);
+}
+.fx-article-byline {
+  display: flex;
+  justify-content: center;
+  gap: 1.1rem;
+  margin-top: 1.6rem;
+  font-size: 0.92rem;
+  color: var(--fx-article-muted);
+}
+.fx-article-byline span:first-child { color: var(--ifm-font-color-base); font-weight: 600; }
+
+/* inline, numbered table of contents under the header */
+.fx-article-toc {
+  margin: 3rem auto 0;
+  padding: 1.4rem 0 0;
+  border-top: 1px solid var(--fx-article-rule);
+  text-align: left;
+}
+.fx-article-toc-label {
+  margin: 0 0 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fx-article-muted);
+}
+.fx-article-toc ul {
+  counter-reset: fx-toc;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fx-article-toc li {
+  counter-increment: fx-toc;
+  margin: 0.25rem 0;
+}
+.fx-article-toc li a {
+  color: var(--ifm-font-color-base);
+  font-size: 1rem;
+}
+.fx-article-toc li a::before {
+  content: counter(fx-toc) '.';
+  display: inline-block;
+  min-width: 1.8em;
+  color: var(--fx-article-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fx-article-toc li a:hover { color: var(--ifm-color-primary); text-decoration: none; }
+
+/* ---- Body ------------------------------------------------------------------ */
+html.blog-post-page article .markdown {
+  counter-reset: fx-sec;
+  font-size: 1.1rem;
+  line-height: 1.72;
+}
+html.blog-post-page article .markdown > p { margin-bottom: 1.35em; }
+html.blog-post-page article .markdown > h2 {
+  counter-increment: fx-sec;
+  margin: 3.6rem 0 1.1rem;
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+html.blog-post-page article .markdown > h2::before {
+  content: counter(fx-sec) '. ';
+  color: var(--fx-article-muted);
+  font-weight: 500;
+}
+html.blog-post-page article .markdown > h3 {
+  margin: 2.4rem 0 0.8rem;
+  font-size: 1.25rem;
+}
+html.blog-post-page .katex-display { margin: 1.6em 0; }
+html.blog-post-page article .markdown .theme-code-block { margin: 1.8rem 0; font-size: 0.92rem; }
+html.blog-post-page article .markdown > ul li { margin: 0.4rem 0; }
+
+/* figures: column width by default, wider than the column with `wide` */
+.fx-figure {
+  margin: 2.6rem 0;
+}
+.fx-figure img {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+}
+.fx-figure[data-wide] {
+  position: relative;
+  left: 50%;
+  width: min(var(--fx-article-wide), calc(100vw - 3rem));
+  transform: translateX(-50%);
+}
+.fx-figure[data-plot] img {
+  border-radius: 0;
+}
+html[data-theme='dark'] .fx-figure[data-plot] img {
+  background: #f4f2ee;
+  border-radius: 6px;
+  padding: 0.6rem;
+}
+.fx-figure figcaption {
+  max-width: var(--fx-article-col, none);
+  margin: 0.9rem auto 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--fx-article-muted, var(--ifm-color-emphasis-700));
+}
+.fx-figure figcaption p { margin: 0; }
+
+/* tables: quiet, ruled, no zebra */
+html.blog-post-page article .markdown table {
+  display: table;
+  width: 100%;
+  margin: 2rem 0;
+  border-collapse: collapse;
+  font-size: 0.98rem;
+}
+html.blog-post-page article .markdown table tr,
+html.blog-post-page article .markdown table tr:nth-child(2n) { background: none; border: 0; }
+html.blog-post-page article .markdown table th,
+html.blog-post-page article .markdown table td {
+  border: 0;
+  border-bottom: 1px solid var(--fx-article-rule);
+  padding: 0.6rem 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+html.blog-post-page article .markdown table th {
+  font-weight: 600;
+  border-bottom-color: var(--ifm-font-color-base);
+}
+
+/* footnote citations: superscript numbers and a "References" list */
+html.blog-post-page article .markdown sup a {
+  padding: 0 0.1em;
+  font-size: 0.8em;
+  text-decoration: none;
+}
+html.blog-post-page article .markdown section[data-footnotes] {
+  margin-top: 4rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--fx-article-rule);
+  font-size: 0.92rem;
+  color: var(--fx-article-muted);
+}
+html.blog-post-page article .markdown section[data-footnotes]::before {
+  content: 'References';
+  display: block;
+  margin-bottom: 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+html.blog-post-page article .markdown section[data-footnotes] ol { padding-left: 1.4rem; }
+
+/* post footer (tags, edit link) and the previous/next links */
+html.blog-post-page article footer {
+  margin-top: 3rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--fx-article-rule);
+}
+html.blog-wrapper .pagination-nav { margin-top: 3rem; }
+
+/* ---- List page ------------------------------------------------------------- */
+html.blog-list-page .fx-article-shell > article,
+html.blog-tags-post-list-page .fx-article-shell > article {
+  margin-bottom: 0;
+  padding: 2.6rem 0;
+  border-bottom: 1px solid var(--fx-article-rule);
+}
+.fx-article-header--list { margin-bottom: 1.4rem; }
+.fx-article-header--list .fx-article-title { font-size: clamp(1.9rem, 3.6vw, 2.8rem); }
+.fx-article-header--list .fx-article-title a { color: inherit; }
+.fx-article-header--list .fx-article-title a:hover { color: var(--ifm-color-primary); text-decoration: none; }
+html.blog-list-page article .markdown { font-size: 1.05rem; line-height: 1.7; }
+
+/* ---- Fixes over the theme defaults ---------------------------------------- */
+.fx-article-toc ul,
+.fx-article-toc li {
+  list-style: none;
+  padding-left: 0 !important;
+  margin-left: 0;
+}
+/* the footnotes' own "Footnotes" heading: our ::before label replaces it */
+html.blog-post-page article .markdown section[data-footnotes] > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+html.blog-post-page article .markdown table thead tr,
+html.blog-post-page article .markdown table th { background: none; }
+/* list page: the excerpt and "Read more", no tag row */
+html.blog-list-page article footer.row > .col--9 { display: none; }
+html.blog-list-page article footer.row { justify-content: flex-start; }
+html.blog-list-page article footer.row > .col--3 { max-width: none; flex: 1; text-align: left !important; }
+@media (max-width: 600px) {
+  .fx-article-shell { padding-top: 3rem; }
+  .fx-article-dek { font-size: 1.05rem; }
+  html.blog-post-page article .markdown { font-size: 1.02rem; }
+}
+
+/* the line drawing of the Lambda Cloud article (src/components/CloudArt) */
+.fx-cloud-figure > div {
+  color: var(--fx-ink, var(--ifm-font-color-base));
+  --ca-bg: var(--ifm-background-color);
+  max-width: 700px;
+  margin: 0 auto;
+}

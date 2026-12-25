@@ -162,13 +162,14 @@ const W = 640, H = 700, OX = 320, OY = 305;
 function seg(a: V2, b: V2) { return `M${(a[0] + OX).toFixed(1)} ${(a[1] + OY).toFixed(1)}L${(b[0] + OX).toFixed(1)} ${(b[1] + OY).toFixed(1)}`; }
 function poly(ps: V2[]) { return ps.map((q, i) => `${i ? 'L' : 'M'}${(q[0] + OX).toFixed(1)} ${(q[1] + OY).toFixed(1)}`).join('') + 'Z'; }
 
-/** A line drawn three times, orange and blue a pixel either side of a white core. */
-function Fringe({d, w = 1.1, core = 0.85}: {d: string; w?: number; core?: number}) {
+/** A line drawn three times, orange and blue a pixel either side of an ink core (the
+    line drawing is in currentColor, on a transparent background, like ShipArt). */
+function Fringe({d, w = 1.1, core = 1}: {d: string; w?: number; core?: number}) {
   return (
-    <g style={{mixBlendMode: 'screen'}}>
-      <path d={d} stroke="#ff7a1a" strokeWidth={w} transform="translate(-1.2 0)" />
-      <path d={d} stroke="#2aa8ff" strokeWidth={w} transform="translate(1.2 0)" />
-      <path d={d} stroke={`rgba(255,255,255,${core})`} strokeWidth={0.7} />
+    <g>
+      <path d={d} stroke="#ff7a1a" strokeOpacity={0.55} strokeWidth={w} transform="translate(-1.2 0)" />
+      <path d={d} stroke="#2aa8ff" strokeOpacity={0.55} strokeWidth={w} transform="translate(1.2 0)" />
+      <path d={d} stroke="currentColor" strokeOpacity={core} strokeWidth={1.2} />
     </g>
   );
 }
@@ -287,19 +288,13 @@ export default function DistributeArt({className}: {className?: string}): ReactN
       <svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="img"
         aria-label="One unstructured mesh, split into four subdomains, each wired to its own GPU, joined by the nodes they share."
         style={{display: 'block', width: '100%', height: 'auto'}}>
-        <defs>
-          <filter id="da-glow" x="-10%" y="-10%" width="120%" height="120%">
-            <feGaussianBlur stdDeviation="1.4" result="b" />
-            <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
         {/* the whole mesh, above */}
         <g fill="none" strokeLinecap="round">
-          <path d={path(mesh.edges, GHOST_Z)} stroke="rgba(255,255,255,0.10)" strokeWidth={0.6} />
-          <path d={square(GHOST_Z)} stroke="rgba(255,255,255,0.75)" strokeWidth={1.1} strokeDasharray="0.1 4.2" />
-          <path d={hole(GHOST_Z)} stroke="rgba(255,255,255,0.6)" strokeWidth={1.1} strokeDasharray="0.1 4.2" />
+          <path d={path(mesh.edges, GHOST_Z)} stroke="currentColor" strokeOpacity={0.14} strokeWidth={0.6} />
+          <path d={square(GHOST_Z)} stroke="currentColor" strokeOpacity={0.75} strokeWidth={1.1} strokeDasharray="0.1 4.2" />
+          <path d={hole(GHOST_Z)} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1.1} strokeDasharray="0.1 4.2" />
         </g>
-        <g fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth={0.9} strokeDasharray="0.1 4" strokeLinecap="round">
+        <g fill="none" stroke="currentColor" strokeOpacity={0.38} strokeWidth={0.9} strokeDasharray="0.1 4" strokeLinecap="round">
           {drops.map((_, i) => <path key={i} ref={r => { dropRefs.current[i] = r; }} />)}
         </g>
         {/* the GPUs, below, and the lines that feed them */}
@@ -308,16 +303,16 @@ export default function DistributeArt({className}: {className?: string}): ReactN
             const b = board(k);
             return (
               <g key={k}>
-                <path d={b.under} stroke="rgba(255,255,255,0.22)" strokeWidth={0.8} />
-                <path d={b.legs} stroke="rgba(255,255,255,0.3)" strokeWidth={0.8} />
-                <path d={b.hbm} stroke="rgba(255,255,255,0.3)" strokeWidth={0.7} />
-                <path d={b.die} stroke="rgba(255,255,255,0.5)" strokeWidth={0.8} />
+                <path d={b.under} stroke="currentColor" strokeOpacity={0.28} strokeWidth={0.8} />
+                <path d={b.legs} stroke="currentColor" strokeOpacity={0.38} strokeWidth={0.8} />
+                <path d={b.hbm} stroke="currentColor" strokeOpacity={0.38} strokeWidth={0.7} />
+                <path d={b.die} stroke="currentColor" strokeOpacity={0.55} strokeWidth={0.8} />
                 <Fringe d={b.top} />
               </g>
             );
           })}
         </g>
-        <g fill="none" stroke="#ff8a2a" strokeWidth={1} strokeDasharray="1.5 3.5" strokeLinecap="round" filter="url(#da-glow)">
+        <g fill="none" stroke="#ff7a1a" strokeWidth={1} strokeDasharray="1.5 3.5" strokeLinecap="round">
           {mesh.parts.map((_, k) => <path key={k} ref={r => { busRefs.current[k] = r; }} />)}
         </g>
         {/* the four parts, back to front */}
@@ -325,17 +320,17 @@ export default function DistributeArt({className}: {className?: string}): ReactN
           const p = mesh.parts[k];
           return (
             <g key={k} ref={r => { partRefs.current[k] = r; }} fill="none" strokeLinecap="round">
-              <path d={path(p.bound, -SLAB)} stroke="rgba(255,255,255,0.16)" strokeWidth={0.8} />
-              <path d={path(p.inner)} stroke="rgba(255,255,255,0.26)" strokeWidth={0.6} />
+              <path d={path(p.bound, -SLAB)} stroke="currentColor" strokeOpacity={0.2} strokeWidth={0.8} />
+              <path d={path(p.inner)} stroke="currentColor" strokeOpacity={0.3} strokeWidth={0.6} />
               <Fringe d={path(p.bound)} />
             </g>
           );
         })}
         {/* the nodes the parts share */}
-        <g fill="none" stroke="#ff8a2a" strokeWidth={1} strokeDasharray="1.5 3" strokeLinecap="round" filter="url(#da-glow)">
+        <g fill="none" stroke="#ff7a1a" strokeWidth={1} strokeDasharray="1.5 3" strokeLinecap="round">
           {mesh.links.map((_, i) => <path key={i} ref={r => { linkRefs.current[i] = r; }} style={{opacity: 0}} />)}
         </g>
-        <g fill="rgba(255,255,255,0.6)" fontFamily="var(--ifm-font-family-monospace)" fontSize={13} letterSpacing="0.08em">
+        <g fill="currentColor" fillOpacity={0.72} fontFamily="var(--ifm-font-family-monospace)" fontSize={13} letterSpacing="0.08em">
           {mesh.parts.map((_, k) => {
             const b = board(k);
             return <text key={k} x={b.lab[0] + OX} y={b.lab[1] + OY + 22} textAnchor="middle">GPU {k}</text>;

@@ -2,9 +2,9 @@ import type {ReactNode} from 'react';
 import {useEffect, useState} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 import BrowserOnly from '@docusaurus/BrowserOnly';
 import GLBoundary from '@site/src/components/GLSafe';
-import {useThemeZone} from '@site/src/components/scrollTheme';
 import Layout from '@theme/Layout';
 import CodeBlock from '@theme/CodeBlock';
 import Tabs from '@theme/Tabs';
@@ -238,7 +238,7 @@ function Ship() {
   return (
     <section className={styles.section}>
       <div className={clsx('container', styles.shipGrid)}>
-        <div>
+        <div className={styles.shipText}>
           <Learn to="https://github.com/Naruki-Ichihara/feax/tree/main/examples/tesseract" />
           <h2 className={styles.statementText} data-reveal>
             Half a megabyte. <span className={styles.accent}>Ships as a container.</span>
@@ -251,9 +251,7 @@ function Ship() {
               </div>
             ))}
           </dl>
-        </div>
-        <div className={styles.shipCode}>
-          <div data-reveal>
+          <div className={styles.shipCode} data-reveal>
             <CodeBlock language="python" title="Ship">{SHIP}</CodeBlock>
           </div>
           <p className={styles.sub} data-reveal>
@@ -261,15 +259,63 @@ function Ship() {
             as a Tesseract and publishes it to GHCR: pull it, call it over HTTP, differentiate through it.
           </p>
         </div>
+        <div className={styles.shipArt} data-reveal>
+          <BrowserOnly fallback={<div className={styles.shipPanel} />}>
+            {() => {
+              const ShipArt = require('@site/src/components/ShipArt').default;
+              return <ShipArt className={styles.shipPanel} />;
+            }}
+          </BrowserOnly>
+        </div>
       </div>
     </section>
   );
 }
 
-/** The multi-GPU statement and its code: the page turns black while they hold the middle. */
+/** Landing panels for the newest articles (the blog plugin, served at /articles). Newest first.
+ *  Each panel is a square photo with a short heading laid over it; the details sit below. */
+const ARTICLES: {to: string; image: string; heading: string; title: string; summary: string; date: string}[] = [
+  {
+    to: '/articles/lambda-cloud',
+    image: '/img/articles/lambda_card.webp',
+    heading: 'Lambda Cloud',
+    title: 'Rent a GPU, solve in minutes: FEAX on Lambda Cloud',
+    summary: 'From a fresh GPU instance to a large direct solve on an H100 '
+      + 'with one docker pull, and up to a billion-voxel design on one 4 × H100 node.',
+    date: 'December 25, 2026',
+  },
+];
+
+function Articles() {
+  return (
+    <section className={styles.articles}>
+      <div className="container">
+        <Learn to="/articles" />
+        <p className={styles.eyebrow} data-reveal>Articles</p>
+        <h2 className={styles.statementText} data-reveal>
+          What FEAX does, <span className={styles.accent}>one problem at a time.</span>
+        </h2>
+        <div className={styles.articleGrid}>
+          {ARTICLES.map(a => (
+            <Link key={a.to} to={a.to} className={styles.articleItem} data-reveal>
+              <span className={styles.articlePanel}>
+                <img className={styles.articleImage} src={useBaseUrl(a.image)} alt="" loading="lazy" />
+                <span className={styles.articleHeading}>{a.heading}</span>
+              </span>
+              <span className={styles.articleTitle}>{a.title}</span>
+              <span className={styles.articleSummary}>{a.summary}</span>
+              <span className={styles.articleMeta}>{a.date}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The multi-GPU statement and its code, on the page's own background. */
 function CodeZone({children}: {children: ReactNode}) {
-  const ref = useThemeZone<HTMLDivElement>('code');
-  return <div ref={ref} className={styles.codeZone}>{children}</div>;
+  return <div className={styles.codeZone}>{children}</div>;
 }
 
 export default function Home(): ReactNode {
@@ -282,14 +328,14 @@ export default function Home(): ReactNode {
       wrapperClassName={styles.page}>
       <Hero />
 
+      <Articles />
+
       <Statement>
         One engineer, one model, one analysis at a time.{' '}
         <span className={styles.accent}>Not when the solver is a function.</span>
       </Statement>
 
       <NeckDemo />
-
-      <BenchHighlights />
 
       <CodeZone>
       <Statement learn="/examples/multi_gpu_direct">
@@ -333,6 +379,9 @@ export default function Home(): ReactNode {
       </CodeZone>
 
       <Ship />
+
+      <BenchHighlights />
+
 
       <section className={clsx(styles.section, styles.sectionAlt)}>
         <div className={clsx('container', styles.narrow)}>

@@ -1,0 +1,24 @@
+homogenization:
+  label: Homogenization
+  permalink: /homogenization
+  description: Effective properties of periodic microstructures.
+metamaterials:
+  label: Metamaterials
+  permalink: /metamaterials
+  description: Architected materials and their design.
+periodic-bc:
+  label: Periodic BCs
+  permalink: /periodic-bc
+  description: Periodic boundary conditions in FEAX.
+cudss:
+  label: cuDSS
+  permalink: /cudss
+  description: Direct sparse solves on the GPU.
+cloud:
+  label: Cloud
+  permalink: /cloud
+  description: Running FEAX on rented GPUs.
+multi-gpu:
+  label: Multi-GPU
+  permalink: /multi-gpu
+  description: One solve across several GPUs.

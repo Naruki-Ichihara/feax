@@ -452,11 +452,8 @@
   top: 6rem;
 }
 .distPanel {
-  background: #0b0b0c;
-  border-radius: 14px;
-  padding: 1.25rem 1rem 0.75rem;
   aspect-ratio: 640 / 700;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 20px 50px -30px rgba(0, 0, 0, 0.5);
+  color: var(--fx-ink);
 }
 .distText {
   min-width: 0;
@@ -519,20 +516,36 @@
   text-decoration: none;
 }
 
-/* Ship: the statement and four measured numbers, the code beside them */
+/* Ship: the statement, four measured numbers and the code; the container drawing beside them */
 .shipGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 3rem;
-  align-items: end;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr);
+  gap: 2.5rem;
+  align-items: start;
   max-width: 1360px;
   padding-top: 4rem;
+}
+.shipText {
+  min-width: 0;
+}
+.shipArt {
+  position: sticky;
+  top: 6rem;
+}
+/* the container drawing: no panel, lines in the text colour on the page itself */
+.shipPanel {
+  aspect-ratio: 640 / 700;
+  color: var(--fx-ink);
+  --sa-bg: var(--fx-base);
+}
+:global([data-theme='dark']) .shipPanel {
+  --sa-bg: var(--ifm-background-color);
 }
 .shipStats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.6rem 2rem;
-  margin: 2.2rem 0 0;
+  margin: 2.2rem 0 2.4rem;
 }
 .shipStat dt {
   font-family: var(--fx-display-font);
@@ -552,5 +565,97 @@
   min-width: 0;
 }
 @media (max-width: 996px) {
-  .shipGrid { grid-template-columns: 1fr; gap: 2rem; }
+  .shipGrid { grid-template-columns: 1fr; gap: 1.5rem; }
+  .shipArt { position: static; max-width: 520px; margin: 0 auto; width: 100%; }
+}
+
+/* Articles: the second block, cards for the newest write-ups */
+.articles {
+  padding: 6rem 0 1rem;
+}
+.eyebrow {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fx-orange-ink);
+}
+:global([data-theme='dark']) .eyebrow {
+  color: var(--fx-orange-soft);
+}
+.articleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 260px));
+  gap: 2rem 1.6rem;
+  margin-top: 2.4rem;
+}
+/* a square photo, square corners, a short heading laid over its top */
+.articlePanel {
+  position: relative;
+  display: block;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--fx-alt-bg);
+}
+.articlePanel::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 45%;
+  background: linear-gradient(to bottom, rgba(17, 18, 21, 0.55), rgba(17, 18, 21, 0));
+  pointer-events: none;
+}
+.articleImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.articleHeading {
+  position: absolute;
+  z-index: 1;
+  top: 0.9rem;
+  left: 1rem;
+  right: 1rem;
+  font-family: var(--fx-display-font);
+  font-size: 1.55rem;
+  line-height: 1.1;
+  color: #ffffff;
+}
+/* the details, below the panel */
+.articleItem {
+  display: flex;
+  flex-direction: column;
+  color: var(--fx-ink);
+}
+.articleItem:hover {
+  text-decoration: none;
+  color: var(--fx-ink);
+}
+.articleItem:hover .articleImage {
+  transform: scale(1.04);
+}
+.articleItem:hover .articleTitle {
+  color: var(--ifm-color-primary);
+}
+.articleTitle {
+  margin-top: 0.9rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: color 0.2s ease;
+}
+.articleSummary {
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fx-muted);
+}
+.articleMeta {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--fx-muted);
 }
