@@ -1,3 +1,9 @@
+# Portions of this file are adapted from JAX-FEM
+# (https://github.com/deepmodeling/jax-fem), Copyright (C) the JAX-FEM authors
+# (Tianju Xue and contributors), licensed under the GNU General Public License
+# v3.0. Modified for FEAX by Naruki Ichihara, 2025-2026. FEAX is distributed
+# under the same license; see LICENSE.
+
 """
 Mesh management and generation utilities for FEAX finite element framework.
 

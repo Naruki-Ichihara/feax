@@ -483,7 +483,7 @@ FEAX is licensed under the GNU General Public License v3.0. See [LICENSE](LICENS
 
 FEAX builds upon the excellent work of:
 - [JAX](https://github.com/google/jax) for automatic differentiation and compilation
-- [JAX-FEM](https://github.com/deepmodeling/jax-fem) for inspiration and reference implementations
+- [JAX-FEM](https://github.com/deepmodeling/jax-fem) for inspiration and reference implementations. Parts of `feax/basis.py`, `feax/fe.py`, `feax/problem.py` and `feax/mesh.py` are adapted from JAX-FEM (Copyright (C) the JAX-FEM authors, GPL-3.0); each of these files says so in its header
 - [Spineax](https://github.com/johnviljoen/spineax) for cuDSS solver implementation
 - [AMJax](https://github.com/vboussange/AMJax) and [PyAMG](https://github.com/pyamg/pyamg) for the algebraic multigrid (AMG) solver
 
