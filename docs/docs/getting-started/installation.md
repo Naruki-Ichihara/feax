@@ -24,6 +24,11 @@ FEAX supports CUDA 13 only. For an NVIDIA GPU:
 pip install -U "jax[cuda13]"
 ```
 
+Then install FEAX with the `cuda13` extra for the cuDSS direct solver (see
+[cuDSS Direct Solver](#cudss-direct-solver-cuda-13) below). Inside an NVIDIA
+NVCR JAX container, JAX is already there: skip this step and install
+`feax[cuda13]` directly.
+
 For more details, see the [official JAX installation guide](https://jax.readthedocs.io/en/latest/installation.html).
 
 ## PyPI
@@ -105,7 +110,7 @@ pip install "feax[sksparse]"
 For GPU use outside Docker, install JAX first, then the CUDA extra:
 
 ```bash
-pip install -U "jax[cuda13]"
+pip install -U "jax[cuda13]"   # skip inside an NVCR JAX container
 pip install "feax[cuda13]"
 ```
 
@@ -120,6 +125,16 @@ cuDSS's multi-GPU mode (`CUDSSOptions(devices=...)`; see
 
 `feax-cudss` is derived from [spineax](https://github.com/johnviljoen/spineax)
 (MIT). If spineax is installed instead, FEAX uses it as a fallback.
+
+Check that the bindings load on the GPU:
+
+```bash
+python -c "import feax_cudss.cudss, jax; print(jax.default_backend())"   # gpu
+```
+
+> **Upgrading from FEAX 1.1 or earlier:** the spineax build steps are no longer
+> needed. `pip install -U "feax[cuda13]"` installs `feax-cudss`, which FEAX prefers
+> over an installed spineax; `pip uninstall spineax` is optional.
 
 ## Docker
 
@@ -228,6 +243,9 @@ print(f"JAX version: {jax.__version__}")
 print(f"FEAX version: {feax.__version__}")
 print(f"JAX devices: {jax.devices()}")
 print(f"JAX 64-bit enabled: {jax.config.jax_enable_x64}")
+
+import importlib.util
+print(f"cuDSS bindings: {importlib.util.find_spec('feax_cudss') is not None}")
 ```
 
 Expected output (versions will differ):
@@ -236,6 +254,7 @@ JAX version: 0.11.x
 FEAX version: 1.2.0
 JAX devices: [CpuDevice(id=0)] or [CudaDevice(id=0)]
 JAX 64-bit enabled: True
+cuDSS bindings: True   (False without the cuda13 extra)
 ```
 
 ## Next Steps
