@@ -80,8 +80,12 @@ test-command = ""
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # CUDA / cuDSS headers and libraries and the XLA FFI headers come from the pip
-# wheels: install them and build without isolation.
-before-build = "pip install 'scikit-build-core>=0.5' nanobind 'jax[cuda13]>=0.8.0' 'nvidia-cudss-cu13>=1.0.0' nvidia-cusparse"
+# wheels: install them and build without isolation. The XLA FFI headers are
+# those of the OLDEST supported JAX: a handler built against newer headers is
+# not registered by an older JAX ("No FFI handler registered"), while one built
+# against older headers loads in every later JAX. Keep this pin equal to the
+# jax floor in [project.dependencies].
+before-build = "pip install 'scikit-build-core>=0.5' nanobind 'jax[cuda13]==0.8.0' 'nvidia-cudss-cu13>=1.0.0' nvidia-cusparse"
 build-frontend = { name = "pip", args = ["--no-build-isolation"] }
 # Keep the CUDA / cuDSS runtime out of the wheel: the dependency wheels provide
 # it, found through the RPATH. auditwheel still re-tags to manylinux_2_28.
