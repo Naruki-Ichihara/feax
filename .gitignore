@@ -282,3 +282,7 @@ examples/inspection/materials/
 # Reference papers dropped at the repository root
 /*.pdf
 
+
+# Editor and Claude Code settings: per machine, not part of the project
+.claude/
+.vscode/
