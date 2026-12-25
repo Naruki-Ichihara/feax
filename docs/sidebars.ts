@@ -70,6 +70,7 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         'advanced/periodic_boundary_conditions',
+        'advanced/potential_flow',
         'advanced/lattice_homogenization',
         'advanced/adaptive_topology_optimization',
         'advanced/narrowband_topology_optimization',
