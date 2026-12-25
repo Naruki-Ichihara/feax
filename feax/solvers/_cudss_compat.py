@@ -38,12 +38,27 @@ from jax import Array
 # does the symbolic analysis + pivot order only (an un-factorized token), and
 # ``factorize(token, values)`` performs the numeric factorization. The fork's
 # ``factor_solve.factorize`` did both, so the shim chains them.
-from spineax.cudss.solver import (
-    analyze as _analyze,
-    factorize as _numeric_factorize,
-    refactorize as _numeric_refactorize,
-    solve as _solve,
-)
+#
+# feax-cudss (a prebuilt wheel of spineax under its own name) is preferred;
+# spineax is the fallback, so existing installs keep working.
+try:
+    from feax_cudss.cudss.solver import (
+        analyze as _analyze,
+        factorize as _numeric_factorize,
+        refactorize as _numeric_refactorize,
+        release,
+        solve as _solve,
+    )
+    BACKEND = "feax-cudss"
+except ImportError:
+    from spineax.cudss.solver import (
+        analyze as _analyze,
+        factorize as _numeric_factorize,
+        refactorize as _numeric_refactorize,
+        release,
+        solve as _solve,
+    )
+    BACKEND = "spineax"
 
 
 def _analyze_on(csr_values, csr_offsets, csr_columns, *, device_id, mtype_id, mview_id, devices):
@@ -58,8 +73,8 @@ def _analyze_on(csr_values, csr_offsets, csr_columns, *, device_id, mtype_id, mv
         if "devices" not in str(e):
             raise
         raise RuntimeError(
-            "CUDSSOptions(devices=...) needs a spineax build with cuDSS multi-GPU (MG) "
-            "mode; the installed spineax has no `devices` argument") from e
+            "CUDSSOptions(devices=...) needs cuDSS multi-GPU (MG) mode: install "
+            "feax-cudss; the installed spineax has no `devices` argument") from e
 
 
 def factorize(csr_values, csr_offsets, csr_columns, *,

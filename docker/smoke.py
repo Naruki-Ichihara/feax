@@ -2,7 +2,7 @@
 
 usage: python smoke.py [cpu|cuda13]
 CPU images solve with each CPU solver (and check they agree); CUDA images, which CI
-builds on runners without a GPU, only check that cuDSS / spineax are installed
+builds on runners without a GPU, only check that cuDSS / feax-cudss are installed
 unless a GPU is present, in which case they solve with cuDSS as well.
 """
 import importlib.metadata, importlib.util, sys
@@ -48,10 +48,10 @@ if variant == "cpu":
     cases = {name: fe.DirectSolverOptions(solver=name) for name in ("cholmod", "umfpack", "spsolve")}
     cases["cg+jacobi"] = fe.KrylovSolverOptions(solver="cg")
 else:
-    for mod in ("spineax.cudss.solver", "pyamg", "amjax"):
+    for mod in ("feax_cudss.cudss.solver", "pyamg", "amjax"):
         assert importlib.util.find_spec(mod) is not None, f"{mod} missing"
     importlib.metadata.version("nvidia-cudss-cu13")  # the cuDSS runtime wheel
-    print("cuda13 image: spineax, cuDSS, pyamg, amjax installed")
+    print("cuda13 image: feax-cudss, cuDSS, pyamg, amjax installed")
     cases = {"cudss": fe.DirectSolverOptions(solver="cudss")} if has_gpu else {}
     if not has_gpu:
         print("no GPU on this machine: skipping the cuDSS solve")

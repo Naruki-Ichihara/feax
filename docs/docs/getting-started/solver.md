@@ -91,7 +91,7 @@ Reuse substitutes `J⁻¹` for `J⁻ᵀ` in the adjoint, which is exact **only**
 :::
 
 :::caution Memory: reused factors stay resident
-A reused factorization (LU/Cholesky fill-in, plus device copies of the matrix) is held in a process-global cache (`SPINEAX_FACTOR_CACHE` entries; `import feax` sets it to 1 unless it is already set, spineax's own default being 8) rather than freed after the solve. For large 3D problems the factors can be several GB; on unified-memory devices (e.g. GB10) this can trigger OOM. If memory is the binding constraint, keep `reuse_factorization=False` so each solve frees its factors immediately, or keep the cache small.
+A reused factorization (LU/Cholesky fill-in, plus device copies of the matrix) is held in a process-global cache (`FEAX_CUDSS_FACTOR_CACHE` entries, falling back to `SPINEAX_FACTOR_CACHE`; `import feax` sets `SPINEAX_FACTOR_CACHE` to 1 unless it is already set, the library default being 8) rather than freed after the solve. For large 3D problems the factors can be several GB; on unified-memory devices (e.g. GB10) this can trigger OOM. If memory is the binding constraint, keep `reuse_factorization=False` so each solve frees its factors immediately, or keep the cache small.
 :::
 
 Leave it **off** (the default) for: single forward solves with no gradient (nothing to reuse), non-symmetric or uncertain-symmetry operators, memory-tight large problems, and pipelines that interleave many distinct factorizations (a token whose factorization has been evicted from the cache is factorized again at solve time, which costs a full factorization). Turn it **on** when the operator is genuinely symmetric/SPD, you take gradients or `vmap` over many load cases, and the factors fit in memory.

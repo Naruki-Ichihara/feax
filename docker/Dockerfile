@@ -3,8 +3,8 @@
 #
 #   VARIANT=cpu     JAX on CPU + the CPU solvers (CHOLMOD / UMFPACK via scikit-sparse,
 #                   SciPy spsolve, pyamg / amjax AMG); no CUDA libraries.
-#   VARIANT=cuda13  JAX on CUDA 13 + cuDSS through spineax (built from the fork
-#                   github.com/Naruki-Ichihara/spineax) + AMG; no SuiteSparse.
+#   VARIANT=cuda13  JAX on CUDA 13 + cuDSS through feax-cudss (prebuilt wheels
+#                   from PyPI) + AMG; no SuiteSparse.
 #   FULL=1          adds meshing, I/O and the gene toolkits (tetgen, pyvista, h5py,
 #                   matplotlib, nlopt, optax; gmsh on amd64, which is the only
 #                   platform gmsh publishes wheels for).
@@ -21,7 +21,6 @@ FROM python:${PYTHON}-trixie AS build
 ARG VARIANT=cpu
 ARG FULL=0
 ARG JAX_VERSION=0.12.2
-ARG SPINEAX_REF=main
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build git libsuitesparse-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -35,14 +34,6 @@ RUN pip wheel --no-deps -w /wheels .
 # downloads the wheel where one exists (pyamg on amd64).
 RUN pip wheel --no-deps -w /wheels "pyamg>=5"
 RUN if [ "$VARIANT" = "cpu" ]; then pip wheel --no-deps -w /wheels scikit-sparse; fi
-# spineax: a C++/nanobind extension against cuDSS, compiled with the CUDA headers
-# from the pip wheels (no CUDA toolkit needed). --no-deps: it declares jax[cuda13].
-RUN if [ "$VARIANT" = "cuda13" ]; then \
-        pip install --no-cache-dir "jax[cuda13]==${JAX_VERSION}" "nvidia-cudss-cu13>=1.0.0,<2" \
-            nvidia-cusparse nvidia-cuda-cccl "scikit-build-core>=0.5" nanobind ninja && \
-        pip wheel --no-build-isolation --no-deps -w /wheels \
-            "git+https://github.com/Naruki-Ichihara/spineax.git@${SPINEAX_REF}"; \
-    fi
 # The shared libraries the compiled wheels link against, as Debian package names,
 # so the runtime stage installs exactly those (and not the -dev headers).
 # ldd prints /lib/... paths, but on merged-/usr Debian dpkg knows the files as
@@ -77,16 +68,11 @@ RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
     rm -rf /var/lib/apt/lists/*; \
     extras="asd,amg,matfree"; \
     if [ "$VARIANT" = "cpu" ]; then jax="jax==${JAX_VERSION}"; extras="$extras,sksparse"; \
-    else jax="jax[cuda13]==${JAX_VERSION}"; fi; \
+    else jax="jax[cuda13]==${JAX_VERSION}"; extras="$extras,cuda13"; fi; \
     if [ "$FULL" = "1" ]; then extras="$extras,mesh,io,gene"; fi; \
     feax_whl="$(ls /wheels/feax-*.whl)"; \
     pip install --no-cache-dir "$jax" "feax[${extras}] @ file://${feax_whl}" \
-        /wheels/pyamg-*.whl $(ls /wheels/scikit_sparse-*.whl /wheels/spineax-*.whl 2>/dev/null); \
-    if [ "$VARIANT" = "cuda13" ]; then \
-        # cuDNN stays although FEAX never calls it: the JAX CUDA plugin refuses to
-        # start without it (unless JAX_SKIP_CUDA_CONSTRAINTS_CHECK is set).
-        pip install --no-cache-dir "nvidia-cudss-cu13>=1.0.0,<2" nvidia-cusparse lineax equinox; \
-    fi; \
+        /wheels/pyamg-*.whl $(ls /wheels/scikit_sparse-*.whl 2>/dev/null); \
     if [ "$FULL" = "1" ] && [ "$(uname -m)" = "x86_64" ]; then pip install --no-cache-dir gmsh; fi; \
     python -c "import feax; print('feax', feax.__version__)"
 COPY docker/smoke.py /opt/feax/smoke.py

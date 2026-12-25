@@ -239,8 +239,7 @@ def create_direct_factorizer(options: DirectSolverOptions):
 def _cudss_factor_token(A, state, co):
     """Factorize ``A`` with cuDSS, re-factorizing the entry held in ``state``
     when the pattern size is unchanged; returns the (pytree) factor token."""
-    from feax.solvers._cudss_compat import factorize, refactorize
-    from spineax.cudss import release
+    from feax.solvers._cudss_compat import factorize, refactorize, release
     data, indptr, indices = _as_csr_triple(A)
     nnz = int(indptr[-1])        # padded BCOO -> BCSR may carry trailing entries
     values = data[:nnz]

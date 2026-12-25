@@ -59,7 +59,7 @@ pip install "feax[all]"              # every extra that installs from wheels eve
 | `.[amg]` | `amjax` + `pyamg` | Algebraic multigrid preconditioner (`fe.amg` / `fe.AMGOptions`) |
 | `.[sksparse]` | `scikit-sparse` | Host-side CHOLMOD / UMFPACK direct solvers (needs SuiteSparse, see below) |
 | `.[matfree]` | `matfree` | Matrix-free eigensolver utilities (linear buckling) |
-| `.[cuda13]` | cuDSS + cuSPARSE runtime, `equinox`, spineax build tools | cuDSS direct solver on CUDA 13 (see below) |
+| `.[cuda13]` | `feax-cudss` (with the cuDSS + cuSPARSE runtime) | cuDSS direct solver on CUDA 13 (see below) |
 | `.[mesh]` | `tetgen` + `pyvista` | `sphere_mesh` / `cylinder_mesh` (curved geometry) |
 | `.[gmsh]` | `gmsh` | `feax.gene` adaptive remeshing and SDF / density → volume-mesh extraction |
 | `.[io]` | `pyvista` + `h5py` + `matplotlib` | VTK output, `XDMFWriter`, the profiler's convergence plots |
@@ -109,30 +109,17 @@ pip install -U "jax[cuda13]"
 pip install "feax[cuda13]"
 ```
 
-The extra brings the cuDSS and cuSPARSE runtime wheels and `equinox`; cuBLAS,
-cuDNN and the CUDA runtime come with `jax[cuda13]` itself.
-
-The cuDSS direct solver also needs the `spineax` package, built from
-[the fork](https://github.com/Naruki-Ichihara/spineax) on every architecture.
-Install it **after** FEAX and with `--no-deps`, so it does not pull in (and
-reinstall) `jax[cuda13]` / NumPy over the versions your environment already has;
-the build tools come with `feax[cuda13]`:
-
-```bash
-pip install --no-deps lineax
-pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihara/spineax.git
-```
-
-`lineax` is spineax's only pure-Python dependency not already provided by
-`feax[cuda13]`. The build takes seconds and also gives cuDSS's multi-GPU mode
-(`CUDSSOptions(devices=...)`; see
+The extra installs [`feax-cudss`](https://pypi.org/project/feax-cudss/), prebuilt
+wheels of FEAX's cuDSS bindings for `x86_64` and `aarch64` (nothing is compiled),
+together with the cuDSS and cuSPARSE runtime wheels; cuBLAS, cuDNN and the CUDA
+runtime come with `jax[cuda13]` itself. `feax-cudss` requires only `jax>=0.8.0`,
+so it keeps the JAX already installed, including the one in NVIDIA's NVCR JAX
+containers. The wheels need Python 3.12 or newer. `feax-cudss` also provides
+cuDSS's multi-GPU mode (`CUDSSOptions(devices=...)`; see
 [Scale: one direct solve on several GPUs](../examples/multi_gpu_direct.md)).
 
-> **Note:** Do not use the `spineax` wheel on PyPI (0.0.5): it is built without the
-> `pbatch_solve` module FEAX's cuDSS path needs, and `solver='auto'` then finds no
-> direct solver (`No direct solver backend is available`). Installing spineax
-> *without* `--no-deps` reinstalls `jax[cuda13]` and upgrades NumPy, which breaks any
-> environment that must keep its existing JAX (e.g. NVIDIA's NVCR JAX container).
+`feax-cudss` is derived from [spineax](https://github.com/johnviljoen/spineax)
+(MIT). If spineax is installed instead, FEAX uses it as a fallback.
 
 ## Docker
 
@@ -144,10 +131,10 @@ Prebuilt images are published on the GitHub Container Registry as
 |---|---|---|---|
 | `cpu` | CPU | CHOLMOD / UMFPACK (scikit-sparse), SciPy, AMG | |
 | `cpu-full` | CPU | as `cpu` | meshing, I/O and the gene toolkits (tetgen, pyvista, h5py, matplotlib, nlopt, optax; gmsh on amd64) |
-| `cuda13` | CUDA 13 | cuDSS (spineax), AMG | |
+| `cuda13` | CUDA 13 | cuDSS (feax-cudss), AMG | |
 | `cuda13-full` | CUDA 13 | as `cuda13` | as `cpu-full` |
 
-Each tag also exists pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.1.0-cuda13`.
+Each tag also exists pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.0-cuda13`.
 The images are built from `docker/Dockerfile` on `python:3.12-slim`. Every CUDA
 library comes from pip wheels, so the host needs only the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
@@ -182,7 +169,6 @@ docker build -f docker/Dockerfile --build-arg VARIANT=cuda13 -t feax:cuda13 .
 | `VARIANT` | `cpu` | `cpu` or `cuda13` |
 | `FULL` | `0` | `1` adds the meshing, I/O and gene toolkits |
 | `JAX_VERSION` | `0.12.2` | JAX version installed in the image |
-| `SPINEAX_REF` | `main` | Branch, tag or commit of the spineax fork (CUDA only) |
 
 `docker/build.sh` builds and smoke-tests every flavor for the machine it runs on
 (`docker/build.sh cpu cuda13` for just those two).
@@ -247,7 +233,7 @@ print(f"JAX 64-bit enabled: {jax.config.jax_enable_x64}")
 Expected output (versions will differ):
 ```
 JAX version: 0.11.x
-FEAX version: 1.1.0
+FEAX version: 1.2.0
 JAX devices: [CpuDevice(id=0)] or [CudaDevice(id=0)]
 JAX 64-bit enabled: True
 ```

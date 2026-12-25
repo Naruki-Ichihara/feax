@@ -49,7 +49,7 @@ Binder can take a few minutes to start the first time it builds the environment.
 
 ```bash
 pip install -U jax            # or "jax[cuda13]" for NVIDIA GPUs
-pip install feax              # or "feax[cuda13]", then spineax for cuDSS (see the install guide)
+pip install feax              # or "feax[cuda13]" for the cuDSS direct solver
 ```
 
 Or run a ready-made container from the
@@ -68,7 +68,7 @@ docker run --rm -it --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda
 | `cuda13` | NVIDIA GPUs (CUDA 13 driver) | cuDSS direct solver, AMG |
 | `cuda13-full` | as `cuda13` | plus meshing, I/O and the `gene` toolkits |
 
-Every tag is also pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.1.0-cuda13`.
+Every tag is also pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.0-cuda13`.
 The [install guide](https://naruki-ichihara.github.io/feax/getting-started/installation)
 covers extras, solvers and the images in full.
 

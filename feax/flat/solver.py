@@ -563,7 +563,7 @@ class BatchedHomogenizationSolver:
             raise ValueError("preconditioner must be 'shared_factor', 'jacobi', or a "
                              "preconditioner object (feax.shared_factor / feax.jacobi).")
         if preconditioner == "shared_factor" and not has_cudss():
-            raise ImportError("preconditioner='shared_factor' needs cuDSS (spineax); use 'jacobi'.")
+            raise ImportError("preconditioner='shared_factor' needs cuDSS (pip install feax-cudss); use 'jacobi'.")
 
         self.problem, self.P, self.mesh, self.dim = problem, P, mesh, dim
         self.in_axes, self.share, self.chunk = in_axes, share, chunk
@@ -597,6 +597,8 @@ class BatchedHomogenizationSolver:
         if pc is None:
             pc = (shared_factor("spd", scaling=self.scaling) if preconditioner == "shared_factor"
                   else jacobi())
+        if preconditioner == "jacobi" and chunk is None:
+            chunk = share   # Jacobi needs every operator of its group at once (documented default)
         from ..solvers.options import KrylovSolverOptions as _KO
         self._batched = vmap(spec, in_axes=in_axes, preconditioner=pc, share=share, chunk=chunk,
                              options=_KO(solver="cg", tol=tol, atol=atol, maxiter=maxiter),

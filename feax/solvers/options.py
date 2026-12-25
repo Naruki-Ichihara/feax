@@ -51,12 +51,12 @@ def is_cpu() -> bool:
 def has_cudss() -> bool:
     """Check if the cuDSS direct solver is available.
 
-    Requires CUDA backend and the ``spineax`` package.
+    Requires CUDA backend and the ``feax-cudss`` (or ``spineax``) package.
     """
     if not is_cuda():
         return False
     try:
-        from spineax.cudss.solver import analyze  # noqa: F401
+        import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss or spineax)
         return True
     except ImportError:
         return False
@@ -85,7 +85,7 @@ def detect_available_solver_backends(solver: str = "auto") -> tuple[str, ...]:
         if backend != "gpu":
             return False
         try:
-            from spineax.cudss.solver import analyze  # noqa: F401
+            import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss or spineax)
             return True
         except Exception:
             return False
@@ -116,7 +116,7 @@ def detect_available_solver_backends(solver: str = "auto") -> tuple[str, ...]:
         if solver == "cudss":
             if backend != "gpu":
                 raise RuntimeError(
-                    "the cuDSS solver (spineax) is only enabled on the GPU"
+                    "the cuDSS solver (feax-cudss or spineax) is only enabled on the GPU"
                 )
             if not _has_cudss():
                 raise RuntimeError("spineax is not installed")
@@ -516,6 +516,15 @@ class NewtonOptions:
         or a wrong linear-solve result), so failing loudly is the safer
         default.  Enforced by the unified callback Newton solver (the
         iteration runs as a host loop, so the error surfaces normally).
+    line_search : bool, default True
+        Backtrack along the Newton step until the residual norm decreases.
+        ``False`` takes every full step (stopping only if the residual turns
+        non-finite or ``max_iter`` is reached). Use it with a tangent that is
+        not the exact derivative, such as the secant stiffness of
+        ``CohesiveInterface.create_damage_fns(..., tangent="secant")``: such an
+        iteration converges but its residual norm need not fall at every
+        step, so the backtracking would stop it early. Honored by the solvers
+        built with ``extra_residual_fn`` (assembled and matrix-free paths).
     verbose : bool, default False
         Print the residual norm at each Newton iteration. Emitted with
         ``jax.debug.print`` so it works inside the traced ``lax.while_loop``
@@ -531,6 +540,7 @@ class NewtonOptions:
     line_search_c1: float = 1e-4
     line_search_rho: float = 0.5
     raise_on_line_search_failure: bool = True
+    line_search: bool = True
     verbose: bool = False
 
 

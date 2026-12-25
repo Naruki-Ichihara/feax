@@ -344,7 +344,7 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
             from ._cudss_compat import factorize, solve_with
         except ImportError as e:  # pragma: no cover - optional dependency
             raise ImportError(
-                "shared_factor() needs cuDSS (the spineax package); use fe.jacobi() "
+                "shared_factor() needs cuDSS (pip install feax-cudss); use fe.jacobi() "
                 "or an AMG preconditioner otherwise.") from e
         values = op.values
         if values.ndim == 2:
@@ -372,7 +372,7 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
         try:
             from ._cudss_compat import factorize, refactorize
         except ImportError as e:  # pragma: no cover - optional dependency
-            raise ImportError("shared_factor() needs cuDSS (the spineax package).") from e
+            raise ImportError("shared_factor() needs cuDSS (pip install feax-cudss).") from e
         if token is None:
             return factorize(values, indptr, indices,
                              device_id=device_id, mtype_id=mtype_id, mview_id=0)

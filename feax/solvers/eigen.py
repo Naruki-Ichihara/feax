@@ -405,8 +405,8 @@ def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
         from feax.solvers._cudss_compat import factorize, solve_with
     except ImportError as e:                          # pragma: no cover
         raise ImportError(
-            "solver='cudss' requires spineax. "
-            "Install spineax, or use solver='sparse'/'dense'.") from e
+            "solver='cudss' requires cuDSS. "
+            "Install feax-cudss (pip install feax-cudss), or use solver='sparse'/'dense'.") from e
     mtype_ids = {"spd": 3, "symmetric": 1}
     if matrix_type not in mtype_ids:
         raise ValueError(f"matrix_type must be 'spd' or 'symmetric', got {matrix_type!r}")

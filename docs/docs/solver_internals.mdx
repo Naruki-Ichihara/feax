@@ -26,8 +26,8 @@ tangent into a deduplicated CSR matrix (`create_J_bc_csr_*` in
 On GPU, `DirectSolverOptions` resolves to `cudss`, and `detect_matrix_property` tags the
 matrix as **SPD**, **SYMMETRIC**, or **GENERAL** so cuDSS picks Cholesky / LDLᵀ / LU.
 
-**The engine.** cuDSS is wrapped by [spineax](https://github.com/Naruki-Ichihara/spineax) as JAX **FFI custom
-calls**, and a sparse direct solve runs in three phases:
+**The engine.** cuDSS is wrapped by [feax-cudss](https://pypi.org/project/feax-cudss/) (derived from
+[spineax](https://github.com/johnviljoen/spineax)) as JAX **FFI custom calls**, and a sparse direct solve runs in three phases:
 
 ```text
   A (CSR)  ──▶  ① analysis        symbolic: fill-reducing reordering + sparsity of the factors
@@ -123,7 +123,7 @@ algebraic setup, and nothing is ever assembled.
   $P^\mathsf{T}$ built on the compact active set; coarse dimensions are ceil-halved so odd
   sizes still coarsen.
 - **Cycle.** One V-cycle preconditions an outer CG run as a `jax.lax.while_loop` (jittable).
-  The **coarsest** level is closed by cuDSS (via spineax) or, dependency-free, a matrix-free
+  The **coarsest** level is closed by cuDSS (via feax-cudss) or, dependency-free, a matrix-free
   block-Jacobi Krylov solve — chosen by the `solver_options` you pass to `create_solver`.
 
 Because the structure (colors, transfers, coarse pattern) is fixed while the values

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "feax"
-version = "1.1.0"
+version = "1.2.0"
 description = "A GPU-accelerated finite element analysis framework with JAX."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -69,22 +69,13 @@ sksparse = [
 matfree = [
     "matfree",
 ]
-# cuDSS direct solver on CUDA 13 (the only CUDA generation supported). This
-# brings the cuDSS / cuSPARSE runtime wheels, equinox for the spineax shim in
-# feax.solvers._cudss_compat, and the build tools spineax needs when no wheel
-# exists for the platform (aarch64). cuBLAS / cuDNN / nvcc come from
-# jax[cuda13] and are not repeated here. spineax itself is installed by hand
-# with --no-deps (see docs/getting-started/installation.md), because its
-# metadata pins jax[cuda13] and would replace an NVCR JAX.
+# cuDSS direct solver on CUDA 13 (the only CUDA generation supported):
+# feax-cudss, prebuilt wheels for x86_64 and aarch64 that bring the cuDSS /
+# cuSPARSE runtime wheels with them. It requires only jax>=0.8.0, so it keeps
+# an installed JAX (e.g. NVIDIA's NVCR container) instead of replacing it.
+# cuBLAS / cuDNN / the CUDA runtime come from jax[cuda13].
 cuda13 = [
-    "nvidia-cudss-cu13>=1.0.0,<2",
-    "nvidia-cusparse",
-    "nvidia-cuda-cccl",
-    "equinox",
-    "nanobind",
-    "scikit-build-core>=0.5",
-    "ninja",
-    "cmake",
+    "feax-cudss>=0.1.0",
 ]
 # -- Meshing and I/O -------------------------------------------------------
 # sphere_mesh / cylinder_mesh: TetGen tetrahedralizes a PyVista surface.
