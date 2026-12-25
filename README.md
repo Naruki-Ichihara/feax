@@ -222,12 +222,14 @@ See [examples/](examples/) for more, including topology optimization. Installati
 Each release on [GitHub](https://github.com/Naruki-Ichihara/feax/releases) is archived on
 Zenodo with a DOI of its own.
 [10.5281/zenodo.25477766](https://doi.org/10.5281/zenodo.25477766) always resolves to the
-latest version. The 1.0.x releases are alpha: the core API has been in daily use for over
+latest version. The 1.x releases so far are alpha: the core API has been in daily use for over
 a year, but names and signatures may still change before a stable 1.x, and
 `feax.experimental` carries no stability guarantee.
 
 | Version | Date | DOI | Changes |
 |---|---|---|---|
+| [v1.2.0](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.2.0) | 2026-12-25 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25626479.svg)](https://doi.org/10.5281/zenodo.25626479) | cuDSS from prebuilt `feax-cudss` wheels (`feax[cuda13]`), mixed-mode (Benzeggagh-Kenane) cohesive law, `extra_state` for history variables; fixes for Dirichlet values given at solve time and for CHOLMOD on indefinite matrices |
+| [v1.1.0](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.1.0) | 2026-12-22 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25522019.svg)](https://doi.org/10.5281/zenodo.25522019) | One direct solve on several GPUs (cuDSS MG mode), multi-GPU narrow-band multigrid, AMG improvements, a small core with optional extras, Tesseract updates; `feax.distributed` removed |
 | [v1.0.1](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.0.1) | 2026-12-21 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477952.svg)](https://doi.org/10.5281/zenodo.25477952) | Citation metadata (`CITATION.cff`); no code changes |
 | [v1.0.0](https://github.com/Naruki-Ichihara/feax/releases/tag/v1.0.0) | 2026-12-21 | [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477767.svg)](https://doi.org/10.5281/zenodo.25477767) | First alpha release: cuDSS / Krylov / AMG solvers, Newton, buckling and arc-length continuation, `fe.vmap`, the `gene` and `flat` toolkits, and the experimental XFEM, smoothed-strain and damage-mechanics modules |
 
@@ -240,7 +242,7 @@ If you use FEAX, please cite the software (GitHub: *Cite this repository*, from
 @software{ichiharaFeax,
   title   = {FEAX: Finite Element Analysis with JAX},
   author  = {Ichihara, Naruki},
-  version = {1.0.1},
+  version = {1.2.0},
   year    = {2026},
   doi     = {10.5281/zenodo.25477766},
   url     = {https://github.com/Naruki-Ichihara/feax},
