@@ -1,0 +1,87 @@
+# Build the feax-cudss wheels (feax-cudss/) and publish them to PyPI.
+#
+# Wheels only, no sdist: building from source needs the CUDA toolchain wheels
+# and is documented in feax-cudss/README.md.
+#
+# One cp312-abi3 / manylinux_2_28 / CUDA 13 wheel per architecture, built with
+# cibuildwheel on GitHub's x86_64 and arm64 runners; the knobs live in
+# [tool.cibuildwheel] in feax-cudss/pyproject.toml. No GPU is needed to build.
+#
+#   - Pull requests and pushes touching feax-cudss/: build only, as a check.
+#   - Pushing a feax-cudss-v* tag (e.g. feax-cudss-v0.1.0): build and publish.
+#   - Manual run: build; publish only if "publish" is checked.
+#
+# Publishing uses PyPI Trusted Publishing (OIDC), no API token. One-time setup
+# on PyPI: add a (pending) GitHub publisher for project feax-cudss with owner
+# Naruki-Ichihara, repository feax, workflow feax-cudss-wheels.yml and
+# environment pypi-feax-cudss (https://docs.pypi.org/trusted-publishers/).
+name: feax-cudss wheels
+
+on:
+  push:
+    tags: ["feax-cudss-v*"]
+    branches: [main]
+    paths: ["feax-cudss/**", ".github/workflows/feax-cudss-wheels.yml"]
+  pull_request:
+    paths: ["feax-cudss/**", ".github/workflows/feax-cudss-wheels.yml"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to PyPI"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: Wheel (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # A tag must name the version in pyproject.toml, so a tag never
+      # publishes the wrong version.
+      - name: Check the version against the tag
+        if: startsWith(github.ref, 'refs/tags/feax-cudss-v')
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('feax-cudss/pyproject.toml', 'rb'))['project']['version'])")
+          echo "tag ${GITHUB_REF_NAME}, pyproject version ${VERSION}"
+          test "${GITHUB_REF_NAME#feax-cudss-v}" = "${VERSION}"
+
+      - name: Build wheel
+        uses: pypa/cibuildwheel@v2.21.3
+        with:
+          package-dir: feax-cudss
+        env:
+          CIBW_ARCHS_LINUX: ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+
+  publish:
+    needs: wheels
+    if: startsWith(github.ref, 'refs/tags/feax-cudss-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    environment: pypi-feax-cudss
+    permissions:
+      id-token: write   # OIDC token for Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

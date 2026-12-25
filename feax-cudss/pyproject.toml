@@ -1,0 +1,88 @@
+[build-system]
+requires = [
+    "scikit-build-core >= 0.5",
+    "nanobind",
+    # Needed only when building from source under build isolation: CMake reads
+    # the XLA FFI headers from jaxlib and compiles against cudss.h + the CUDA
+    # runtime headers from the NVIDIA wheels. Ignored under --no-build-isolation.
+    "jax[cuda13]>=0.8.0",
+    "nvidia-cudss-cu13>=1.0.0",
+    "nvidia-cusparse>=12.6.2.49",
+]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "feax-cudss"
+version = "0.1.0"
+description = "cuDSS sparse direct solves for JAX, packaged for FEAX (a build of spineax)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+# nanobind's stable ABI (STABLE_ABI in CMakeLists.txt) needs CPython >= 3.12;
+# one cp312-abi3 wheel then covers 3.12, 3.13, 3.14, ...
+requires-python = ">=3.12"
+authors = [
+    {name = "John Viljoen"},
+    {name = "Naruki Ichihara"},
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Operating System :: POSIX :: Linux",
+    "Environment :: GPU :: NVIDIA CUDA :: 13",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+# CUDA 13 only: the module links libcudart.so.13 / libcudss.so.1, found at run
+# time through the $ORIGIN/../nvidia/*/lib RPATH. JAX itself is NOT pinned to
+# jax[cuda13], so an existing CUDA JAX (an NVCR container's, say) is kept; the
+# user brings a CUDA 13 JAX.
+dependencies = [
+    "jax>=0.8.0",
+    "nvidia-cudss-cu13>=1.0.0,<2",
+    "nvidia-cusparse>=12.6.2.49",  # CSR transposes for general-matrix adjoints
+    "jaxtyping",
+    "equinox",
+    "lineax",
+]
+
+[project.urls]
+Homepage = "https://github.com/Naruki-Ichihara/feax/tree/main/feax-cudss"
+Upstream = "https://github.com/johnviljoen/spineax"
+
+[project.optional-dependencies]
+test = ["pytest", "scipy"]
+
+[tool.scikit-build.sdist]
+include = ["feax_cudss/**", "CMakeLists.txt", "LICENSE", "README.md"]
+
+[tool.scikit-build]
+minimum-version = "0.5"
+build-dir = "build/{wheel_tag}"
+
+[tool.scikit-build.wheel]
+# abi3 wheel tagged cp312-abi3-* (paired with STABLE_ABI in CMakeLists.txt).
+py-api = "cp312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# --- Wheels (cibuildwheel) ---------------------------------------------------
+# One manylinux_2_28 cp312-abi3 CUDA 13 wheel per architecture. No GPU is
+# needed to build; the wheel cannot be imported on the CPU-only runners, so
+# cibuildwheel runs no tests.
+[tool.cibuildwheel]
+build = "cp312-*"
+skip = "*-musllinux*"
+test-command = ""
+
+[tool.cibuildwheel.linux]
+# glibc 2.28 baseline, the same target as the jaxlib and cuDSS wheels.
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+# CUDA / cuDSS headers and libraries and the XLA FFI headers come from the pip
+# wheels: install them and build without isolation.
+before-build = "pip install 'scikit-build-core>=0.5' nanobind 'jax[cuda13]>=0.8.0' 'nvidia-cudss-cu13>=1.0.0' nvidia-cusparse"
+build-frontend = { name = "pip", args = ["--no-build-isolation"] }
+# Keep the CUDA / cuDSS runtime out of the wheel: the dependency wheels provide
+# it, found through the RPATH. auditwheel still re-tags to manylinux_2_28.
+repair-wheel-command = "auditwheel repair --exclude libcudss.so.1 --exclude libcudart.so.13 --exclude libcublas.so.13 --exclude libcusparse.so.13 --exclude libcusparse.so.12 -w {dest_dir} {wheel}"
