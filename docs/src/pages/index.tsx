@@ -276,6 +276,15 @@ function Ship() {
  *  Each panel is a square photo with a short heading laid over it; the details sit below. */
 const ARTICLES: {to: string; image: string; heading: string; title: string; summary: string; date: string}[] = [
   {
+    to: '/articles/tesseract',
+    image: '/img/articles/tesseract_card.webp',
+    heading: 'Tesseract',
+    title: 'Call it, differentiate it, couple it: FEAX behind a Tesseract',
+    summary: 'A FEAX solve in a container behind a fixed interface: pulled from GHCR, called over HTTP, '
+      + 'differentiated through, and coupled to a flow solver it never imports.',
+    date: 'December 25, 2026',
+  },
+  {
     to: '/articles/lambda-cloud',
     image: '/img/articles/lambda_card.webp',
     heading: 'Lambda Cloud',

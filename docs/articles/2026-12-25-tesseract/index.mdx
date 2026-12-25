@@ -1,0 +1,199 @@
+---
+slug: tesseract
+title: "Call it, differentiate it, couple it: FEAX behind a Tesseract"
+authors: [ichihara]
+tags: [tesseract, coupling]
+image: /img/articles/tesseract_card.webp
+description: A FEAX solve packaged behind the Tesseract interface, pulled from GHCR, called over HTTP, differentiated through, used as a JAX primitive, and coupled to a flow solver it never imports.
+---
+
+import Figure from '@site/src/components/Figure';
+
+A solver is usually something you install: its language, its build, its versions of
+everything, all inside your own environment. A [Tesseract](https://github.com/pasteurlabs/tesseract-core)
+turns it into something you call instead. The solver sits in its own container behind a
+fixed interface, and any program reaches it over HTTP, without sharing its environment.
+FEAX fits that interface without a change, because its solves are JAX functions that
+`jax.vjp` and `jax.jvp` already go through. This article shows the three things that
+gives: calling a FEAX solve, differentiating through it, and coupling it to another code.
+
+{/* truncate */}
+
+## What a Tesseract is
+
+A Tesseract is a container with a small, fixed set of endpoints:
+
+| Endpoint | What it returns |
+|---|---|
+| `apply` | the outputs for given inputs: the forward solve |
+| `vector_jacobian_product` | the gradient of a scalar of the outputs with respect to chosen inputs |
+| `jacobian_vector_product` | the change of the outputs along a direction in the inputs |
+| `abstract_eval` | the shapes and types of the outputs, without solving |
+
+The inputs and outputs are declared as typed schemas, and the ones that may be
+differentiated are marked as such. A caller needs to know the schema and nothing else:
+not the language, not the solver, not the GPU libraries inside.
+
+FEAX's template, `examples/tesseract/linear_elasticity`, wraps linear elasticity on a
+hexahedral mesh that arrives as data:
+
+| | |
+|---|---|
+| inputs | node coordinates, HEX8 cells, a Young's modulus per cell, Poisson's ratio, which nodes are fixed, which are loaded and the traction on each group |
+| outputs | nodal displacement, compliance |
+| differentiable | the Young's moduli and the tractions in; the displacement and the compliance out |
+
+## Call it
+
+The template is built into an image and published on GitHub's container registry as
+`ghcr.io/naruki-ichihara/feax-linear-elasticity`. With Docker running, `tesseract-core` pulls it, starts it and talks to it:
+
+```bash
+pip install "tesseract-core[runtime]"
+```
+
+```python
+import numpy as np
+from tesseract_core import Tesseract
+
+def cantilever(nx=8, ny=3, nz=4, L=(2.0, 1.0, 1.0)):
+    """A beam clamped at x = 0 with a downward traction on x = L."""
+    xs, ys, zs = (np.linspace(0.0, l, n + 1) for l, n in zip(L, (nx, ny, nz)))
+    Z, Y, X = np.meshgrid(zs, ys, xs, indexing="ij")
+    points = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=-1)
+    nid = lambda i, j, k: k * (nx + 1) * (ny + 1) + j * (nx + 1) + i
+    cells = np.array([[nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                       nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                      for k in range(nz) for j in range(ny) for i in range(nx)], dtype=np.int32)
+    return {"points": points, "cells": cells,
+            "youngs_modulus": np.full(len(cells), 70e3), "poisson_ratio": 0.3,
+            "fixed_nodes": np.isclose(points[:, 0], 0.0).astype(np.int32),
+            "loaded_nodes": np.isclose(points[:, 0], L[0]).astype(np.int32),
+            "tractions": np.array([[0.0, 0.0, -1.0]])}
+
+inputs = cantilever()
+with Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:latest") as fe:
+    out = fe.apply(inputs)                       # {"displacement": ..., "compliance": ...}
+```
+
+The image is a small CPU build: Debian slim, Python 3.12, JAX for the CPU and only what a
+FEAX solve needs, 338 MB compressed. The same code reaches a Tesseract served elsewhere with
+`Tesseract.from_url(...)`, and one being developed with `Tesseract.from_source(...)`.
+
+## Differentiate it
+
+The gradient is one more call. FEAX computes it with its adjoint: one extra linear solve
+with the same operator, whatever the number of inputs.
+
+```python
+with Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:latest") as fe:
+    grad = fe.vector_jacobian_product(
+        inputs, ["youngs_modulus"], ["compliance"], {"compliance": 1.0})
+    dC_dE = grad["youngs_modulus"]               # one entry per cell
+```
+
+That is the sensitivity a topology optimizer needs, coming out of a container the
+optimizer never looks into.
+
+### As a JAX primitive
+
+[Tesseract-JAX](https://github.com/pasteurlabs/tesseract-jax) goes one step further: it
+makes a Tesseract a JAX primitive. `apply_tesseract` is traceable, so a JAX program can
+`jit`, `grad`, `jvp` and `vmap` through the FEAX solve without importing FEAX:
+
+```python
+import jax
+from tesseract_jax import apply_tesseract
+
+with Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:latest") as fe:
+    def compliance(E):
+        return apply_tesseract(fe, {**inputs, "youngs_modulus": E})["compliance"]
+
+    E = inputs["youngs_modulus"]
+    c = jax.jit(compliance)(E)
+    dc_dE = jax.grad(compliance)(E)              # vector_jacobian_product
+    _, dc = jax.jvp(compliance, (E,), (E,))      # jacobian_vector_product
+```
+
+Two rules keep this working. Serve the Tesseract in its own process, as `from_image`,
+`from_url` and `from_source` do: its endpoints run JAX themselves, and JAX inside the
+caller's JAX program can deadlock. And `jax.vmap` needs a method:
+`vmap_method="sequential"` calls the Tesseract once per batch element with the schema as
+it is.
+
+## The mesh is an input
+
+A finite element Tesseract is only useful if a new geometry does not mean a new
+container, or even a new compilation. In the template nothing mesh-sized is compiled
+in: the structural arrays of the mesh enter the jitted functions as an argument (a
+`fe.TracedStructure`), and so do the constrained dofs (a `fe.DirichletBC`). A call costs:
+
+| Mesh of this call | Host-side setup | Compilation |
+|---|---|---|
+| the same as the previous call | no | no |
+| other coordinates, or other nodes fixed or loaded, same sizes | yes | no |
+| other connectivity or node numbering, same sizes | yes | no on the CPU; yes with cuDSS |
+| other sizes | yes | yes |
+
+"Same sizes" means the same number of nodes, cells, constrained nodes and loaded faces.
+A shape optimizer that moves nodes therefore pays one compilation, not one per step. To
+serve meshes of several sizes with one compiled program, pad them to a common size.
+
+## Couple it
+
+The interface is the same for every code, so two Tesseracts that were never meant to
+work together can be joined by a short script. In the
+[fluid–structure example](/examples/fluid_structure_coupling), a soft flap stands in a
+3D channel. [XLB](https://github.com/Autodesk/XLB) solves the flow with the lattice
+Boltzmann method in single precision; FEAX solves the flap in double precision. Each is
+its own Tesseract, served in its own process on the same GPU, and the script moves the
+force on every flap voxel from one to the other:
+
+```python
+flow = fluid.apply({"grid_shape": (160, 64, 64), "flap_lo": (40, 1, 20), "flap_hi": (44, 33, 44),
+                    "u_max": 0.05, "steps": 12000, "average_last": 3000})
+F = np.asarray(flow["force"], np.float64) * rho * dx**4 / dt**2      # lattice units -> N
+res = solid.apply({"voxels": np.asarray(flow["flap_voxels"]), "voxel_size": dx,
+                   "youngs_modulus": np.full(len(F), 1.0e6), "poisson_ratio": 0.45, "force": F})
+```
+
+<Figure src="/img/stills/flap.webp" alt="Streamlines of the channel flow around the soft flap, coloured by speed, and the flap coloured by its displacement" wide>
+
+The flap of the coupling example: 3,072 HEX8 elements loaded by the time-averaged flow
+force from XLB, 0.316 mm of tip deflection. The solve and its gradient took 9.6 s; the
+flow, 12,000 lattice Boltzmann steps on 655,360 nodes, 108 s.
+
+</Figure>
+
+Neither code imports the other. The fluid side never sees JAX's float64 mode, the solid
+side never sees Warp, and the gradient of the flap's compliance with respect to every
+voxel force comes back through the same interface, ready for a coupled optimization.
+
+The same interface is how FEAX is compared with other codes in
+[Mosaic](https://github.com/pasteurlabs/mosaic), Pasteur Labs' open benchmark for
+differentiable solvers: every code is a Tesseract, and one harness times the forward and
+the gradient call of each through exactly the same path. The results are on the
+[benchmarks page](/benchmarks).
+
+## Make your own
+
+The template is meant to be copied. Change the input and output schemas, the `Problem`
+subclass and the function that computes the outputs; the caching that keeps one compiled
+program per set of array sizes does not depend on the physics. Then:
+
+```bash
+tesseract build examples/tesseract/linear_elasticity
+```
+
+builds the image for the host architecture. For the cuDSS direct solver on a GPU, start
+from the `cuda13` variant of FEAX's own `docker/Dockerfile` instead of the CPU build.
+
+## Checklist
+
+1. `pip install "tesseract-core[runtime]"`, with Docker running.
+2. `Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:latest")`, then
+   `apply` for the solve and `vector_jacobian_product` for the gradient.
+3. For JAX programs, `pip install tesseract-jax` and call `apply_tesseract` inside `jit`,
+   `grad` or `jvp`.
+4. To couple, serve each code as its own Tesseract and move the arrays between them in a
+   script.

@@ -22,3 +22,11 @@ multi-gpu:
   label: Multi-GPU
   permalink: /multi-gpu
   description: One solve across several GPUs.
+tesseract:
+  label: Tesseract
+  permalink: /tesseract
+  description: FEAX behind the Tesseract interface.
+coupling:
+  label: Coupling
+  permalink: /coupling
+  description: FEAX with other solvers.
