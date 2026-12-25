@@ -50,6 +50,7 @@ __all__ = [
     "connectivity_pattern",
     "reduced_operator_pattern",
     "sparse_jacobian_fn",
+    "parametric_sparse_jacobian_fn",
     "sparse_hessian_fn",
     "operator_assembler",
     "galerkin_slot_map",
@@ -250,6 +251,37 @@ def sparse_jacobian_fn(f: Callable, x_sample=None, pattern=None, *,
     coloring = asdex.jacobian_coloring_from_sparsity(sparsity, mode=mode)
     compressed_fn = asdex.compressed_jacobian_from_coloring(f, coloring)
     return _csr_producer(coloring, compressed_fn)
+
+
+def parametric_sparse_jacobian_fn(f: Callable, x_sample, p_sample, *,
+                                  mode=None) -> Tuple[Callable, sp.csr_matrix]:
+    """Sparse Jacobian in ``x`` of ``f(x, p)``, with ``p`` a runtime argument.
+
+    Like :func:`sparse_jacobian_fn`, but the returned ``jac_fn(x, p)`` takes the
+    parameters ``p`` (any pytree) at call time, so a jitted caller does not bake
+    them in. The sparsity is detected once from ``f(·, p_sample)``; asdex
+    analyses the program structurally, so the pattern does not depend on the
+    values of ``p``.
+    """
+    from feax.assembler import assembly_scatter_mode
+    with assembly_scatter_mode("atomic"):
+        sparsity = asdex.jacobian_sparsity(lambda x: f(x, p_sample), x_sample)
+    coloring = asdex.jacobian_coloring_from_sparsity(sparsity, mode=mode)
+    pat = _to_scipy_pattern(coloring.sparsity)
+    slots = np.asarray(_csr_slots(pat, coloring.sparsity.rows, coloring.sparsity.cols))
+    indptr = np.asarray(pat.indptr.astype(onp.int32))
+    indices = np.asarray(pat.indices.astype(onp.int32))
+    nnz, shape = int(pat.nnz), tuple(int(s) for s in pat.shape)
+
+    def fn(x, p):
+        if nnz == 0:
+            return CSRMatrix(np.zeros(0), indptr, indices, shape)
+        B = asdex.compressed_jacobian_from_coloring(lambda y: f(y, p), coloring)(x)
+        data_pat = asdex.decompress_data(B, coloring)
+        data = np.zeros(nnz, data_pat.dtype).at[slots].set(data_pat)
+        return CSRMatrix(data, indptr, indices, shape)
+
+    return fn, pat
 
 
 def sparse_hessian_fn(f: Callable, x_sample=None, pattern=None, *,

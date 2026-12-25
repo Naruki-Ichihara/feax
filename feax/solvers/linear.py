@@ -25,10 +25,12 @@ from ..assembler import (
     create_J_bc_csr_function,
     create_J_bc_csr_parametric,
     create_matfree_res_J_parametric,
+    create_matfree_Kt_parametric,
+    _get_J_csr,
     create_res_bc_parametric,
     detect_zero_surface_jacobian,
 )
-from ..csr import transpose_with_maps
+from ..csr import CSRMatrix, transpose_with_maps
 from ..DCboundary import DirichletBC
 from ..problem import MatrixView, Problem
 from .common import (
@@ -357,6 +359,28 @@ def create_linear_solver(
         )
     x0_fn = solver_options.x0_fn if isinstance(solver_options, KrylovSolverOptions) else None
 
+    matfree_Kt_param = create_matfree_Kt_parametric(problem)
+
+    def _bc_corrected(adjoint_vec, v, sol, traced_params, effective_bc, ts):
+        """Adjoint at the Dirichlet rows, for gradients with respect to bc_vals.
+
+        With symmetric elimination the solved operator has the Dirichlet columns
+        zeroed, but r = [K_ff u_f + K_fb u_b - f, u_b - g] keeps them, so its
+        transpose gives lambda_b = v_b - K_fb^T lambda_f (as in the Newton path).
+        """
+        if not symmetric_elimination:
+            return adjoint_vec
+        lam_free = adjoint_vec.at[effective_bc.bc_rows].set(0.0)
+        if _adj_direct:
+            kdata, kindptr, kindices = _get_J_csr(
+                problem, problem.unflatten_fn_sol_list(sol), traced_params, ts)
+            K = CSRMatrix(kdata, kindptr, kindices, (problem.num_total_dofs_all_vars,) * 2)
+            ktw = K.rmatvec(lam_free)
+        else:
+            ktw = matfree_Kt_param(sol, traced_params, ts)(lam_free)
+        return adjoint_vec.at[effective_bc.bc_rows].set(
+            v[effective_bc.bc_rows] - ktw[effective_bc.bc_rows])
+
     def _matfree_operator(sol, traced_params, effective_bc, ts, matvec, transpose=False):
         """The matrix-free operator as a LinearOperator whose CSR values are
         assembled only if the preconditioner asks for them."""
@@ -463,6 +487,7 @@ def create_linear_solver(
             # Reuse the forward factorization: λ = J⁻ᵀ v = J⁻¹ v (symmetric).
             traced_params, sol, effective_bc, ts, _precond, token = res
             adjoint_vec = _solve_with(token, v, device_id=_dev_id)
+            adjoint_vec = _bc_corrected(adjoint_vec, v, sol, traced_params, effective_bc, ts)
 
             def res_fn(tp, bc_arg):
                 return problem.unflatten_fn_sol_list(
@@ -504,6 +529,7 @@ def create_linear_solver(
             linear_solve_fn=adjoint_linear_solve_fn,
             preconditioner=adj_precond,
         )
+        adjoint_vec = _bc_corrected(adjoint_vec, v, sol, traced_params, effective_bc, ts)
 
         # VJP of residual w.r.t. traced_params and bc
         def res_fn(tp, bc_arg):
@@ -533,6 +559,12 @@ def create_linear_solver(
         ig = default_initial_guess if (can_omit_initial_guess and initial_guess is None) else initial_guess
         if ig is None:
             ig = default_initial_guess
+        # The single linear step solves J du = -r(ig) with the Dirichlet rows and
+        # columns eliminated, so the lift of the prescribed values into the free
+        # rows comes only from r(ig): ig must already carry this call's values.
+        # Without this, bc= (or an initial guess built for another bc) left the
+        # interior solved for the old values.
+        ig = ig.at[effective_bc.bc_rows].set(effective_bc.bc_vals)
         if preconditioner is None:
             precond = _fwd_P_default
         elif _fwd_direct:

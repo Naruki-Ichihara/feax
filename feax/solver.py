@@ -131,6 +131,7 @@ def create_solver(
     preconditioner=None,
     adjoint_preconditioner=None,
     nullspace: Optional[str] = None,
+    extra_state=None,
 ) -> Callable:
     """Create a differentiable solver with custom VJP for gradient computation.
 
@@ -192,6 +193,17 @@ def create_solver(
           detected once via automatic sparse differentiation (asdex), colored,
           and assembled onto the merged (bulk ∪ extra) CSR pattern — the
           direct solver then factorizes the exact combined tangent.
+
+        With ``extra_state`` the signature is
+        ``extra_residual_fn(sol_flat, extra_state) -> residual_flat``.
+    extra_state : pytree, optional
+        A sample state of ``extra_residual_fn`` — history it depends on but does
+        not solve for, e.g. the damage of a cohesive law. Give it, and each solve
+        takes the current state as ``solver(traced_params, u0, extra_state=s)``:
+        a runtime argument of the compiled kernels, so updating it between load
+        steps takes effect (a value read from a closure would be baked into the
+        first compilation). A call without it uses the sample. The state is not
+        differentiated; it must keep the sample's shapes.
     symmetric_elimination : bool, default True
         Controls how Dirichlet BCs are applied to the Jacobian matrix.
 
@@ -397,6 +409,8 @@ def create_solver(
                 "extra_residual_fn cannot be combined with projection (prolongation matrix). "
                 "Use one or the other."
             )
+    if extra_state is not None and extra_residual_fn is None:
+        raise ValueError("extra_state= is the state of extra_residual_fn: pass both.")
 
     # 1) Reduced path. KrylovSolverOptions runs matrix-free (Pᵀ(J(Pv))
     # matvecs); DirectSolverOptions (and a rebuilt AMG preconditioner) assemble
@@ -562,4 +576,5 @@ def create_solver(
         traced_structure=traced_structure,
         preconditioner=preconditioner,
         adjoint_preconditioner=adjoint_preconditioner,
+        extra_state=extra_state,
     ))

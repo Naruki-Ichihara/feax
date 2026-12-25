@@ -178,8 +178,13 @@ def _newton_host(direction, res_norm, u0, opts):
     return u
 
 
-def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, preconditioner=None):
+def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, preconditioner=None,
+                             matrix_property=MatrixProperty.SPD):
     """One side (forward/adjoint) of the reduced solve.
+
+    ``matrix_property`` steers ``solver="auto"`` for a direct solve: SPD (CPU:
+    CHOLMOD) for a linear problem, SYMMETRIC (CPU: LU) for Newton tangents,
+    which lose definiteness past a limit point or under softening.
 
     Returns ``(solve, assembled)``: ``assembled=True`` means ``solve(K, b)``
     consumes the materialized reduced ``CSRMatrix``; ``False`` means
@@ -190,7 +195,7 @@ def _make_reduced_side_solve(problem, bc, P, options, n_red, namespace, precondi
         # Explicit solver choices are trusted (as in create_solver); only
         # "auto" goes through backend detection.
         resolved = options if options.solver != "auto" else resolve_direct_solver(
-            options, MatrixProperty.SPD, matrix_view=problem.matrix_view)
+            options, matrix_property, matrix_view=problem.matrix_view)
         fn = create_linear_solve_fn(resolved, cache_namespace=namespace)
         return (lambda K, b: fn(K, b, None)), True
     if isinstance(preconditioner, AMGPreconditioner) and preconditioner.rebuild_every != 0:
@@ -414,13 +419,15 @@ def _create_assembled_reduced_solver(problem, bc, P, solver_options,
     assemble = reduced_assembler(P, problem)
 
     from .preconditioners import LinearOperator
+    mp = MatrixProperty.SPD if newton_options is None else MatrixProperty.SYMMETRIC
     fwd_solve, fwd_assembled = _make_reduced_side_solve(
-        problem, bc, P, solver_options, n_red, "reduced-forward", preconditioner)
+        problem, bc, P, solver_options, n_red, "reduced-forward", preconditioner, mp)
     if adjoint_solver_options is solver_options and adjoint_preconditioner is preconditioner:
         adj_solve, adj_assembled = fwd_solve, fwd_assembled
     else:
         adj_solve, adj_assembled = _make_reduced_side_solve(
-            problem, bc, P, adjoint_solver_options, n_red, "reduced-adjoint", adjoint_preconditioner)
+            problem, bc, P, adjoint_solver_options, n_red, "reduced-adjoint", adjoint_preconditioner,
+            mp)
 
     def _operator(sol_full, traced_params, effective_bc, ts):
         """``(residual, op)`` at ``sol_full``; ``op(assembled)`` is the reduced

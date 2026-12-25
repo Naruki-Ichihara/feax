@@ -1,6 +1,7 @@
 """CHOLMOD-based sparse solves via JAX pure callbacks."""
 
 import functools as ft
+import logging
 from typing import Optional
 
 import jax
@@ -18,6 +19,9 @@ from ._callback_utils import (
 
 # Keep callback behavior deterministic and avoid transform-dependent shape paths.
 _CHOLMOD_VMAP_METHOD = "broadcast_all"
+
+logger = logging.getLogger(__name__)
+_warned_indefinite = False
 
 
 def _make_cholmod_state():
@@ -46,15 +50,40 @@ def _factorize_and_solve_with_cache(state, *, lower, order, values, columns, off
         or state["csr_offsets"].shape != offsets.shape
         or not np.array_equal(state["csr_offsets"], offsets)
     )
-    if pattern_changed:
-        state["factor"] = cholmod.cho_factor(A_csc, lower=lower, order=order, sym_kind="sym")
-        state["csr_columns"] = columns.copy()
-        state["csr_offsets"] = offsets.copy()
-        state["n"] = n
-    else:
-        state["factor"].factorize(A_csc)
+    try:
+        if pattern_changed:
+            state["factor"] = cholmod.cho_factor(A_csc, lower=lower, order=order, sym_kind="sym")
+            state["csr_columns"] = columns.copy()
+            state["csr_offsets"] = offsets.copy()
+            state["n"] = n
+        else:
+            state["factor"].factorize(A_csc)
+    except cholmod.CholmodNotPositiveDefiniteError:
+        # Symmetric but indefinite (a Newton tangent past a limit point, a
+        # softening material, a misjudged "auto" choice): solve by LU instead
+        # of failing. The symbolic analysis is redone on the next call.
+        state["factor"] = None
+        return _lu_solve(A_csc, rhs)
 
     return np.asarray(state["factor"].solve(rhs), dtype=rhs.dtype)
+
+
+def _lu_solve(A_csc, rhs):
+    """LU solve of a symmetric matrix given in full or in one triangle."""
+    import scipy.sparse as sp
+    import scipy.sparse.linalg as spla
+
+    global _warned_indefinite
+    if not _warned_indefinite:
+        logger.warning("CHOLMOD: matrix is not positive definite; solving by LU "
+                       "(pass DirectSolverOptions(solver='umfpack') to skip the attempt).")
+        _warned_indefinite = True
+    A = A_csc
+    upper_only = sp.tril(A, -1).nnz == 0
+    lower_only = sp.triu(A, 1).nnz == 0
+    if upper_only != lower_only:                      # one triangle stored: rebuild the full matrix
+        A = A + A.T - sp.diags(A.diagonal())
+    return np.asarray(spla.splu(A.tocsc()).solve(rhs), dtype=rhs.dtype)
 
 
 @ft.lru_cache(maxsize=None)

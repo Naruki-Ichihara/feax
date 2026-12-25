@@ -14,6 +14,7 @@ Provides:
 """
 
 import logging
+import math
 from typing import Optional
 
 import jax
@@ -80,6 +81,8 @@ def _create_differentiable_newton_solver(
     symmetric_elimination=True,
     J_adjoint_parametric=None,
     extra_rows_fn=None,
+    takes_extra_state=False,
+    default_extra_state=None,
 ):
     """Create custom-VJP Newton solver wrapper around a prepared solve_fn.
 
@@ -109,6 +112,13 @@ def _create_differentiable_newton_solver(
         Extra residual with BC ROWS zeroed but BC columns kept. When given,
         its VJP contribution is added to the symmetric-elimination adjoint BC
         correction (the extra term's K_fb coupling).
+    takes_extra_state : bool, default False
+        ``solve_fn``, ``extra_res_bc_fn`` and ``extra_rows_fn`` take a trailing
+        ``extra_state`` argument (the state of ``extra_residual_fn``, e.g. the
+        damage history of a cohesive law), passed at call time as
+        ``solver(..., extra_state=...)``. It is not differentiated.
+    default_extra_state : pytree, optional
+        The state used when a call does not pass ``extra_state``.
     """
     _has_parametric = J_bc_parametric is not None and res_bc_parametric is not None
     # When symmetric BC elimination is used and we need bc_vals gradients,
@@ -119,15 +129,24 @@ def _create_differentiable_newton_solver(
     _needs_adjoint_bc_correction = symmetric_elimination and _has_parametric
 
     @jax.custom_vjp
-    def differentiable_solve(traced_params, initial_guess, bc_arg, ts):
+    def differentiable_solve(traced_params, initial_guess, bc_arg, ts, es):
+        if takes_extra_state:
+            return solve_fn(traced_params, initial_guess, bc_arg, ts, es)[0]
         return solve_fn(traced_params, initial_guess, bc_arg, ts)[0]
 
-    def f_fwd(traced_params, initial_guess, bc_arg, ts):
-        sol = differentiable_solve(traced_params, initial_guess, bc_arg, ts)
-        return sol, (traced_params, sol, bc_arg, ts)
+    def f_fwd(traced_params, initial_guess, bc_arg, ts, es):
+        sol = differentiable_solve(traced_params, initial_guess, bc_arg, ts, es)
+        return sol, (traced_params, sol, bc_arg, ts, es)
 
     def f_bwd(res, v):
-        traced_params, sol, effective_bc, ts = res
+        traced_params, sol, effective_bc, ts, es = res
+        _extra_res_bc = extra_res_bc_fn
+        _extra_rows = extra_rows_fn
+        if takes_extra_state:
+            if extra_res_bc_fn is not None:
+                _extra_res_bc = lambda s: extra_res_bc_fn(s, es)
+            if extra_rows_fn is not None:
+                _extra_rows = lambda s: extra_rows_fn(s, es)
 
         # Choose parametric or closure-based functions for adjoint
         if _has_parametric:
@@ -142,7 +161,9 @@ def _create_differentiable_newton_solver(
         if J_adjoint_parametric is not None:
             # Assembled adjoint on the merged (bulk ∪ extra) pattern, already
             # transposed via its precomputed maps.
-            J_adjoint = J_adjoint_parametric(sol, traced_params, effective_bc, ts)
+            J_adjoint = (J_adjoint_parametric(sol, traced_params, effective_bc, ts, es)
+                         if takes_extra_state else
+                         J_adjoint_parametric(sol, traced_params, effective_bc, ts))
             adjoint_vec = linear_solve_adjoint(
                 J_adjoint,
                 v_vec,
@@ -154,7 +175,7 @@ def _create_differentiable_newton_solver(
         elif extra_res_bc_fn is not None and bulk_J_bc_func is not None:
             # Hybrid adjoint: J_adjoint_matvec(v) = J_bulk^T @ v + VJP(extra_res_bc, v)
             J_bulk = bulk_J_bc_func(sol, traced_params, effective_bc, ts)
-            _, vjp_extra = jax.vjp(extra_res_bc_fn, sol)
+            _, vjp_extra = jax.vjp(_extra_res_bc, sol)
 
             def adjoint_matvec(w):
                 Jtw_bulk = J_bulk.T @ w
@@ -207,9 +228,9 @@ def _create_differentiable_newton_solver(
             lambda_free_padded = adjoint_vec.at[effective_bc.bc_rows].set(0.0)
             # K_fb^T @ λ_free = (K_bulk^T @ λ_free_padded)[bc_rows]
             correction = K_bulk.rmatvec(lambda_free_padded)[effective_bc.bc_rows]
-            if extra_rows_fn is not None:
+            if _extra_rows is not None:
                 # Extra term's K_fb coupling (rows zeroed, BC columns kept).
-                _, _vjp_x = jax.vjp(extra_rows_fn, sol)
+                _, _vjp_x = jax.vjp(_extra_rows, sol)
                 correction = correction + _vjp_x(lambda_free_padded)[0][effective_bc.bc_rows]
             adjoint_vec = adjoint_vec.at[effective_bc.bc_rows].set(
                 v_vec[effective_bc.bc_rows] - correction
@@ -242,11 +263,12 @@ def _create_differentiable_newton_solver(
             vjp_iv = jax.tree_util.tree_map(_safe_negate, vjp_iv)
             vjp_bc = None
 
-        return (vjp_iv, None, vjp_bc, None)
+        return (vjp_iv, None, vjp_bc, None, None)
 
     differentiable_solve.defvjp(f_fwd, f_bwd)
 
-    def solver_with_bc(traced_params, initial_guess, bc=None, traced_structure=None):
+    def solver_with_bc(traced_params, initial_guess, bc=None, traced_structure=None,
+                       extra_state=None):
         """Differentiable Newton solver with optional BC override.
 
         Parameters
@@ -264,10 +286,19 @@ def _create_differentiable_newton_solver(
             Structural arrays passed as runtime arguments to the jitted
             per-iteration kernels (and the traced adjoint), so nothing
             mesh-sized is baked into their compilation caches.
+        extra_state : pytree, optional
+            State of ``extra_residual_fn`` for this solve (a solver created with
+            ``extra_state=``); the creation-time sample when omitted.
         """
         from ..DCboundary import DirichletBC
         effective_bc = bc if isinstance(bc, DirichletBC) else _default_bc
-        return differentiable_solve(traced_params, initial_guess, effective_bc, traced_structure)
+        if extra_state is not None and (not takes_extra_state or default_extra_state is None):
+            raise ValueError(
+                "extra_state= needs a solver created with extra_residual_fn and a "
+                "sample extra_state (create_solver(..., extra_state=...)).")
+        es = extra_state if extra_state is not None else default_extra_state
+        return differentiable_solve(traced_params, initial_guess, effective_bc,
+                                    traced_structure, es)
 
     _default_bc = bc
     return solver_with_bc
@@ -407,9 +438,13 @@ def _create_amg_rebuild_newton_solver(problem, bc, krylov_options, amg, newton_o
 def _create_assembled_extra_newton_solver(
     problem, bc, linear_options, adjoint_linear_options, newton_options,
     extra_residual_fn, symmetric_elimination, traced_structure,
-    adjoint_preconditioner=None,
+    adjoint_preconditioner=None, extra_state=None,
 ):
     """Newton solver with an ASSEMBLED extra residual Jacobian (direct solvers).
+
+    ``extra_residual_fn(sol, extra_state)`` (two arguments here: the caller
+    adapts a one-argument function); ``extra_state`` is the creation-time
+    sample, used for the sparsity detection and as the default state.
 
     The extra term's Jacobian sparsity is detected once via ASD
     (:func:`feax.asd.sparse_jacobian_fn` — asdex jaxpr analysis + coloring), its
@@ -422,7 +457,7 @@ def _create_assembled_extra_newton_solver(
     per-iteration kernels; the adjoint solves the assembled transposed merged
     operator (precomputed transpose maps).
     """
-    from ..asd import merge_csr_patterns, sparse_jacobian_fn
+    from ..asd import merge_csr_patterns, parametric_sparse_jacobian_fn
     from ..utils import zero_like_initial_guess
     import numpy as onp
     import scipy.sparse as sp
@@ -434,22 +469,23 @@ def _create_assembled_extra_newton_solver(
 
     bc_rows = bc.bc_rows
 
-    def extra_res_bc(sol):
+    def extra_res_bc(sol, es):
         """Extra residual with BC rows zeroed (and, under symmetric
         elimination, BC columns removed from the tangent via stop_gradient —
         the value is unchanged)."""
         if symmetric_elimination:
             sol = sol.at[bc_rows].set(jax.lax.stop_gradient(sol[bc_rows]))
-        return extra_residual_fn(sol).at[bc_rows].set(0.0)
+        return extra_residual_fn(sol, es).at[bc_rows].set(0.0)
 
-    def extra_res_rows(sol):
+    def extra_res_rows(sol, es):
         """Rows zeroed, BC columns kept — the extra K_fb for the bc-grad
         correction."""
-        return extra_residual_fn(sol).at[bc_rows].set(0.0)
+        return extra_residual_fn(sol, es).at[bc_rows].set(0.0)
 
-    # ASD: detect + color the extra Jacobian once, on a sample solution.
+    # ASD: detect + color the extra Jacobian once, on a sample solution; the
+    # state is a runtime argument of the Jacobian (not baked into the jit).
     sol0 = zero_like_initial_guess(problem, bc)
-    jac_extra_fn, extra_pat = sparse_jacobian_fn(extra_res_bc, sol0)
+    jac_extra_fn, extra_pat = parametric_sparse_jacobian_fn(extra_res_bc, sol0, extra_state)
 
     # Merged pattern = bulk connectivity ∪ extra (+ slot & transpose maps).
     n = problem.num_total_dofs_all_vars
@@ -463,16 +499,16 @@ def _create_assembled_extra_newton_solver(
     J_bc_param = create_J_bc_csr_parametric(problem, symmetric=symmetric_elimination)
     res_bc_param = create_res_bc_parametric(problem)
 
-    def J_merged_param(sol, tp, bc_arg, ts):
+    def J_merged_param(sol, tp, bc_arg, ts, es):
         Jb = J_bc_param(sol, tp, bc_arg, ts)
         data = np.zeros(m["nnz"], Jb.data.dtype).at[m["slots_a"]].add(Jb.data)
         if _extra_nnz:
-            data = data.at[m["slots_b"]].add(jac_extra_fn(sol).data)
+            data = data.at[m["slots_b"]].add(jac_extra_fn(sol, es).data)
         return CSRMatrix(data, m["indptr"], m["indices"], m["shape"])
 
-    def J_merged_T_param(sol, tp, bc_arg, ts):
+    def J_merged_T_param(sol, tp, bc_arg, ts, es):
         return transpose_with_maps(
-            J_merged_param(sol, tp, bc_arg, ts),
+            J_merged_param(sol, tp, bc_arg, ts, es),
             m["T_perm"], m["T_indptr"], m["T_indices"])
 
     if newton_options is None:
@@ -485,15 +521,15 @@ def _create_assembled_extra_newton_solver(
         preconditioner=None if _adj_direct else adjoint_preconditioner)
 
     res_total_jit = jax.jit(
-        lambda sol, tp, bc_arg, ts: res_bc_param(sol, tp, bc_arg, ts) + extra_res_bc(sol))
+        lambda sol, tp, bc_arg, ts, es: res_bc_param(sol, tp, bc_arg, ts) + extra_res_bc(sol, es))
     J_jit = jax.jit(J_merged_param)
 
     _verbose = linear_options.verbose
 
-    def assembled_solve_fn(traced_params, initial_sol, bc_arg, ts=None):
+    def assembled_solve_fn(traced_params, initial_sol, bc_arg, ts=None, es=None):
         """Host Newton loop; each step factorizes the exact merged tangent."""
         sol = initial_sol
-        res_total = res_total_jit(sol, traced_params, bc_arg, ts)
+        res_total = res_total_jit(sol, traced_params, bc_arg, ts, es)
         res_norm = float(np.linalg.norm(res_total))
         initial_res_norm = res_norm
 
@@ -507,15 +543,19 @@ def _create_assembled_extra_newton_solver(
             if it > 0 and res_norm / (initial_res_norm + 1e-30) < newton_options.rel_tol:
                 break
 
-            J = J_jit(sol, traced_params, bc_arg, ts)
+            J = J_jit(sol, traced_params, bc_arg, ts, es)
             du = direct_solve_fn(J, -res_total, None)
 
-            # Backtracking line search (accept any residual decrease).
+            # Backtracking line search (accept any residual decrease), or the
+            # full step when line_search is off (non-exact tangents).
             alpha, _ls_success = 1.0, False
             for _bt in range(newton_options.line_search_max_backtracks):
                 trial_sol = sol + alpha * du
-                trial_res = res_total_jit(trial_sol, traced_params, bc_arg, ts)
+                trial_res = res_total_jit(trial_sol, traced_params, bc_arg, ts, es)
                 trial_norm = float(np.linalg.norm(trial_res))
+                if not newton_options.line_search:
+                    _ls_success = bool(math.isfinite(trial_norm))
+                    break
                 if trial_norm < res_norm:
                     _ls_success = True
                     break
@@ -559,6 +599,8 @@ def _create_assembled_extra_newton_solver(
         res_bc_parametric=res_bc_param,
         symmetric_elimination=symmetric_elimination,
         extra_rows_fn=extra_res_rows,
+        takes_extra_state=True,
+        default_extra_state=extra_state,
     )
 
 
@@ -574,6 +616,7 @@ def create_newton_solver(
     traced_structure=None,
     preconditioner=None,
     adjoint_preconditioner=None,
+    extra_state=None,
 ):
     """Create a differentiable nonlinear Newton solver.
 
@@ -596,6 +639,13 @@ def create_newton_solver(
           sparsity is detected once via ASD (asdex) and assembled on the
           merged (bulk ∪ extra) CSR pattern, so a direct solver factorizes
           the exact tangent.
+    extra_state : pytree, optional
+        A sample state for ``extra_residual_fn``. When given, the extra residual
+        is called as ``extra_residual_fn(sol_flat, extra_state)`` and every solve
+        takes the current state as ``solver(..., extra_state=...)`` — a runtime
+        argument of the compiled kernels, so it can change from one solve to the
+        next (e.g. the damage history of a cohesive law). Omitted in a call, the
+        sample is used. Not differentiated.
     preconditioner, adjoint_preconditioner : callable, optional
         ``preconditioner(op) -> M`` for the Krylov forward / adjoint solves
         (see :mod:`feax.solvers.preconditioners`). The adjoint defaults to the
@@ -642,18 +692,28 @@ def create_newton_solver(
     # When extra_residual_fn is provided, JAX loop primitives (while_loop,
     # fori_loop) cannot be used because the hybrid Jacobian is a Python
     # callable (matvec), not a JAX array.  Use a Python Newton loop instead.
+    if extra_state is not None and extra_residual_fn is None:
+        raise ValueError("extra_state= is the state of extra_residual_fn: pass both.")
     if extra_residual_fn is not None:
+        # One calling convention inside: extra_fn(sol, state).
+        if extra_state is None:
+            _one_arg = extra_residual_fn
+            extra_fn = lambda sol, es: _one_arg(sol)
+        else:
+            extra_fn = extra_residual_fn
+
         # Assembled path: detect + color the extra Jacobian (ASD), merge with
         # the bulk CSR pattern, factorize the exact tangent with a direct solver.
         if isinstance(linear_options, DirectSolverOptions):
             return _create_assembled_extra_newton_solver(
                 problem, bc, linear_options, adjoint_linear_options,
-                newton_options, extra_residual_fn, symmetric_elimination,
-                traced_structure, adjoint_preconditioner=adjoint_preconditioner)
+                newton_options, extra_fn, symmetric_elimination,
+                traced_structure, adjoint_preconditioner=adjoint_preconditioner,
+                extra_state=extra_state)
 
         bc_rows = bc.bc_rows
 
-        def extra_res_bc(sol):
+        def extra_res_bc(sol, es):
             """Extra residual with Dirichlet BC rows zeroed.
 
             Under symmetric elimination the BC COLUMNS are also removed from
@@ -665,11 +725,11 @@ def create_newton_solver(
             """
             if symmetric_elimination:
                 sol = sol.at[bc_rows].set(jax.lax.stop_gradient(sol[bc_rows]))
-            return extra_residual_fn(sol).at[bc_rows].set(0.0)
+            return extra_fn(sol, es).at[bc_rows].set(0.0)
 
-        def extra_res_rows(sol):
+        def extra_res_rows(sol, es):
             """Rows zeroed, BC columns kept (extra K_fb for the bc correction)."""
-            return extra_residual_fn(sol).at[bc_rows].set(0.0)
+            return extra_fn(sol, es).at[bc_rows].set(0.0)
 
         if newton_options is None:
             newton_options = NewtonOptions()
@@ -700,22 +760,22 @@ def create_newton_solver(
         J_bc_param = create_J_bc_csr_parametric(problem, symmetric=symmetric_elimination)
         res_bc_param = create_res_bc_parametric(problem)
         J_bc_param_jit = jax.jit(J_bc_param)
-        res_bc_param_jit = jax.jit(res_bc_param)
 
         _verbose = linear_options.verbose
 
-        def _hybrid_total_res(sol, traced_params, bc_arg, ts):
+        @jax.jit
+        def _hybrid_total_res(sol, traced_params, bc_arg, ts, es):
             """Total residual = bulk + extra (with BCs zeroed)."""
-            return res_bc_param_jit(sol, traced_params, bc_arg, ts) + extra_res_bc(sol)
+            return res_bc_param(sol, traced_params, bc_arg, ts) + extra_res_bc(sol, es)
 
         _iterative_solver = getattr(
             jax.scipy.sparse.linalg, linear_options.solver
         )
 
-        def hybrid_solve_fn(traced_params, initial_sol, bc_arg, ts=None):
+        def hybrid_solve_fn(traced_params, initial_sol, bc_arg, ts=None, es=None):
             """Python-loop Newton solver with hybrid matrix-free Jacobian."""
             sol = initial_sol
-            res_total = _hybrid_total_res(sol, traced_params, bc_arg, ts)
+            res_total = _hybrid_total_res(sol, traced_params, bc_arg, ts, es)
             res_norm = float(np.linalg.norm(res_total))
             initial_res_norm = res_norm
 
@@ -733,7 +793,7 @@ def create_newton_solver(
                 J_bulk = J_bc_param_jit(sol, traced_params, bc_arg, ts)
 
                 def matvec(v, _sol=sol):
-                    _, Jv_extra = jax.jvp(extra_res_bc, (_sol,), (v,))
+                    _, Jv_extra = jax.jvp(lambda s: extra_res_bc(s, es), (_sol,), (v,))
                     return J_bulk @ v + Jv_extra
 
                 # Preconditioner from the hybrid operator (its assembled part
@@ -769,8 +829,11 @@ def create_newton_solver(
                 _ls_success = False
                 for _bt in range(newton_options.line_search_max_backtracks):
                     trial_sol = sol + alpha * du
-                    trial_res = _hybrid_total_res(trial_sol, traced_params, bc_arg, ts)
+                    trial_res = _hybrid_total_res(trial_sol, traced_params, bc_arg, ts, es)
                     trial_norm = float(np.linalg.norm(trial_res))
+                    if not newton_options.line_search:      # full step
+                        _ls_success = bool(math.isfinite(trial_norm))
+                        break
                     if trial_norm < res_norm:
                         _ls_success = True
                         break
@@ -827,6 +890,8 @@ def create_newton_solver(
             res_bc_parametric=res_bc_param,
             symmetric_elimination=symmetric_elimination,
             extra_rows_fn=extra_res_rows,
+            takes_extra_state=True,
+            default_extra_state=extra_state,
         )
 
     # --- Standard path (no extra residual): unified callback solver ---

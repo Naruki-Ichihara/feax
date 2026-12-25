@@ -8,6 +8,8 @@ from .cohesive import (
     CohesiveInterface,
     exponential_potential,
     bilinear_potential,
+    benzeggagh_kenane_damage,
+    ViscousDamage,
     compute_trapezoidal_weights,
     compute_lumped_area_weights,
 )
@@ -87,6 +89,8 @@ __all__ = [
     "CohesiveInterface",
     "exponential_potential",
     "bilinear_potential",
+    "benzeggagh_kenane_damage",
+    "ViscousDamage",
     "compute_trapezoidal_weights",
     "compute_lumped_area_weights",
     "ThirdMediumContact",
