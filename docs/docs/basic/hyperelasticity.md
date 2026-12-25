@@ -1,5 +1,7 @@
 # Nonlinear Hyperelasticity Problem
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates solving nonlinear hyperelasticity problems using FEAX. We consider a beam subjected to a torsional surface traction using a Neo-Hookean material model, showcasing Newton's method for nonlinear finite element analysis.
 
 ## Problem Description
@@ -151,6 +153,16 @@ fe.utils.save_sol(
     sol_file=vtk_path,
     point_infos=[("displacement", displacement)])
 ```
+
+## Result
+
+<Figure plot src="/img/tutorials/hyperelasticity.png" alt="The twist of the end face against the traction magnitude, far below linear torsion, and the twisted end face coloured by its axial shortening">
+
+**a**, Twist of the end face $x = L_x$ as the torsional traction $T$ is raised to the tutorial's value of 20 in ten steps, each solve starting from the previous one. For small loads FEAX follows linear Saint-Venant torsion of the square section (line). At larger loads the twist falls far below it, to 69° instead of 177°: the traction keeps its reference direction as the face turns (a dead load), so its moment about the axis falls roughly as $\cos\varphi$. Linear torsion with that reduced moment, $\varphi = \varphi_{\mathrm{lin}} \cos\varphi$ (dashed), stays within 2° of FEAX over the whole range. The remaining gap is the material and geometric nonlinearity. **b**, The end face at $T = 20$ in the $yz$ plane, coloured by its axial shortening $-u_x$; the grey square is the undeformed face. The corners, which turn through the largest arcs, pull in the most. 40 000 HEX8 elements, as in the tutorial.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/hyperelasticity.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/hyperelasticity.py).
 
 ## Key Takeaways
 

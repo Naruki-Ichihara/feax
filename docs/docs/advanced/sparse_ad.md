@@ -4,6 +4,8 @@ sidebar_label: Sparse AD & Assembled Solvers
 
 # Automatic Sparse Differentiation & Assembled Solver Paths
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial covers `feax.asd`, FEAX's automatic sparse differentiation (ASD) module built on `asdex` (jaxpr-level sparsity detection + graph coloring), and the two assembled solver paths it unlocks in `fe.create_solver`:
 
 1. **Assembled `extra_residual_fn`** — arbitrary coupling terms outside the mesh connectivity (springs, follower loads, penalty terms) solved with **direct** factorization instead of hybrid Krylov.
@@ -168,6 +170,14 @@ grads = jax.grad(loss)(tp)
 ```
 
 Swapping `DirectSolverOptions()` for `KrylovSolverOptions(solver="cg", ...)` gives the hybrid matrix-free path — both produce the same solution and the same gradients; the assembled path is the one to use when a direct factorization is desired (ill-conditioned tangents, many Newton steps, stiff local nonlinearities).
+
+<Figure plot src="/img/tutorials/sparse_ad.png" alt="The Jacobian sparsity of the spring example with two entries outside the mesh pattern, and the number of AD passes per Jacobian staying at 18 as the mesh grows">
+
+**a**, Sparsity of the cubic-spring example above: the mesh connectivity pattern of the 4 × 3 × 3 HEX8 block (grey, 240 DOFs) and the two entries the extra residual adds outside it (red), the spring between nodes that share no element. The ground spring falls on the diagonal, inside the pattern. The assembled (direct) and hybrid (Krylov) paths give the same solution to $7 \times 10^{-13}$. **b**, Cost of one Jacobian: the number of colors of the QUAD4 elasticity connectivity pattern stays at 18, the longest row, from 50 to 33 000 DOFs, while dense forward AD needs one pass per DOF.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/sparse_ad.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/sparse_ad.py).
 
 :::note Requirements of the assembled extra path
 - Requires `MatrixView.FULL` — the merged pattern is general nonsymmetric.

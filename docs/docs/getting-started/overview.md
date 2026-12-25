@@ -621,4 +621,3 @@ fe.utils.save_sol(
 - **[JIT Transform](../basic/jit_transform.md)** — accelerate solves with `jax.jit`
 - **[Vectorization Transform](../basic/vmap_transform.md)** — batch parameter studies with `jax.vmap`
 - **[Hyperelasticity](../basic/hyperelasticity.md)** — nonlinear problems with energy-based formulation
-- **[Cohesive Fracture](../advanced/cohesive_fracture.md)** — matrix-free solver with cohesive zone model

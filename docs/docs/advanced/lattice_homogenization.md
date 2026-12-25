@@ -1,5 +1,7 @@
 # Lattice Structure Homogenization
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates computational homogenization of lattice structures using FEAX's `flat` toolkit. We compute the effective stiffness tensor of a BCC (Body-Centered Cubic) lattice using periodic boundary conditions and graph-based structure definition.
 
 ## Overview
@@ -296,6 +298,16 @@ $$
 - Sphere radius = directional stiffness
 - Perfectly spherical = isotropic material
 - Elongated = anisotropic (stiffer in certain directions)
+
+## Result
+
+<Figure plot src="/img/tutorials/lattice_homogenization.png" alt="The BCC unit cell with its eight struts meeting at the centre, and the surface of its directional Young's modulus, stiffest along the body diagonals and softest along the cube axes">
+
+**a**, The BCC unit cell of the complete code below: eight struts of radius 0.1 from the corners to the centre (drawn here as the geometry that `flat.graph` turns into the nodal density field). **b**, Directional Young's modulus $E(\mathbf n) = 1 / (\mathbf n \mathbf n : \mathbf S : \mathbf n \mathbf n)$ of the homogenized stiffness, $\mathbf S = \mathbf C_{\mathrm{hom}}^{-1}$, plotted as the surface at distance $E(\mathbf n)$ from the origin in direction $\mathbf n$ and coloured by the same value. It bulges along the body diagonals $\langle 111 \rangle$, the directions of the struts ($0.098\,E_{\mathrm{base}}$), and dips along the cube axes ($0.046\,E_{\mathrm{base}}$, the $E_{\mathrm{eff}}$ printed by the code): a Zener ratio $2C_{44}/(C_{11}-C_{12}) = 2.4$.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/lattice_homogenization.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/lattice_homogenization.py).
 
 ## Complete Code
 

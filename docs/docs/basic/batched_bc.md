@@ -1,5 +1,7 @@
 # Batched Dirichlet BC
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates using `jax.vmap` to solve the same linear elasticity problem for **multiple prescribed boundary displacements** in a single vectorized call. While the [Vectorization Transform](./vmap_transform.md) tutorial vmaps over material parameters (`TracedParams`), this example vmaps over **Dirichlet boundary condition values**.
 
 ## Overview
@@ -103,6 +105,16 @@ u_batch = sols.field(0)              # (batch_size, num_nodes, vec)
 ```
 
 The solver is called once per batch entry, but `jax.vmap` + `jax.jit` fuse the computation into a single XLA program with batch-level parallelism.
+
+## Result
+
+<Figure plot src="/img/tutorials/batched_bc.png" alt="The stretched strip coloured by the axial stress, and the axial displacement along its centre line for five of the ten thousand prescribed end displacements">
+
+**a**, The strip of the code above for the largest prescribed end displacement, $\bar u = 100$, drawn with the displacement scaled down so the end moves 2 units, and coloured by the axial stress $\sigma_{xx}$. Away from the clamped end the stress is nearly uniform: $774 \times 10^3$ at mid-span, against $E \bar u / ((1-\nu^2) L) = 769 \times 10^3$ for a plane-strain bar; it rises at the clamp, where the lateral contraction is held. **b**, The axial displacement along the centre line $y = 1$ for five of the 10 000 entries of the batch. The problem is linear, so every solution is $\bar u$ times the first one, rescaled: across the whole batch they agree to $7 \times 10^{-14}$ of the largest displacement. All 10 000 solves take 0.2 s on a GPU once compiled.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/batched_bc.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/batched_bc.py).
 
 ## How `replace_vals` Works
 

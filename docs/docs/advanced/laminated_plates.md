@@ -4,6 +4,8 @@ sidebar_label: Laminated Plates (Shell)
 
 # Laminated Plates with `feax.mechanics.shell`
 
+import Figure from '@site/src/components/Figure';
+
 The `feax.mechanics.shell` module provides a **first-order shear-deformation theory (FSDT,
 "Mindlin")** plate model together with **classical lamination theory (CLT)** helpers for
 building composite (multi-layer) laminates. This guide walks through the module top to
@@ -300,6 +302,16 @@ rejects ($\alpha \to 0$, residual stalls). More load steps (`N_LOAD_STEPS`) also
 convergence basin when the twist is large; for the example below, a single step from the flat
 state already converges to the same answer as ten.
 :::
+
+### Result
+
+<Figure plot src="/img/tutorials/laminated_plates.png" alt="The out-of-plane deflection of the cooled laminate, a saddle twisting about the long axis, and the tip twist against the load fraction for von Kármán and linear strains">
+
+**a**, Out-of-plane deflection $w$ of the plate after the full $150$ K cooling, clamped along $x = 0$ (thick line): the two long edges move in opposite directions, the saddle of a pure twist ($M_{T,xx} = M_{T,yy} = 0$, $M_{T,xy} \neq 0$). **b**, Tip twist (the slope of $w$ across the free edge $x = L_x$) as the cooling is ramped in 10 load steps. With linear strains the twist grows in proportion to the load, to 19.0° at full cooling; with the von Kármán strains the membrane stretching that develops as the plate twists stiffens it, and the twist reaches 14.4°. The two agree for small loads.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/laminated_plates.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/laminated_plates.py).
 
 ## API summary
 

@@ -4,6 +4,8 @@ sidebar_label: Batched Solves (feax.vmap)
 
 # Batched Solves: `feax.vmap`
 
+import Figure from '@site/src/components/Figure';
+
 `fe.vmap` batches a FEAX solver over its `TracedParams` and solves the batch well: a batch of **load cases** on one stiffness matrix is one factorization and a multi-right-hand-side solve, a batch of **designs** (one stiffness matrix per case) is a batched conjugate-gradient solve preconditioned by one shared factorization. It looks at which parameters are batched, decides which of the two it is, and picks the solve accordingly. A **Newton** solver is batched the same way, one shared factorization of the mean tangent per Newton step. The result is differentiable and composes with `jax.jit`.
 
 ```python
@@ -250,6 +252,14 @@ U, info = shared(tp_batch, u0, ts, factors=factors)
 ```
 
 Each case of the lhs batch matches a direct solve of that case to the CG tolerance, and `dJ.volume_vars[0][i]` matches `jax.grad` of the single-case solver at case `i`.
+
+<Figure plot src="/img/tutorials/batched_solves.png" alt="Tip displacements of forty designs from one fe.vmap call on the line of one direct solve per design, and the CG iterations of the batch against the modulus spread for the Jacobi and shared-factorization preconditioners">
+
+**a**, The cantilever of the example above with 40 log-normal modulus fields ($\sigma = 0.2$), solved as one lhs batch by `fe.vmap` (batched CG with `fe.shared_factor()`), against one direct solve per design: the tip displacements agree to $3 \times 10^{-10}$. **b**, CG iterations per design for batches of 20 designs as the spread $\sigma$ of $\log E$ grows, with the two built-in batch preconditioners (median, with the range as bars). The shared factorization of the mean operator needs 5 iterations for nearly equal designs and 25 at $\sigma = 1.2$; Jacobi needs about 90 throughout on this small mesh, and more on larger ones. Run on a GPU, since `fe.shared_factor()` needs cuDSS.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/batched_solves.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/batched_solves.py).
 
 ## Writing a batch-level preconditioner
 

@@ -1,5 +1,7 @@
 # Linear Elasticity Problem
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates solving a linear elasticity problem using FEAX. We consider a cantilever beam subjected to a traction force on one end while the other end is fixed.
 
 ## Problem Description
@@ -138,6 +140,16 @@ fe.utils.save_sol(
     point_infos=[("displacement", displacement)]
 )
 ```
+
+## Result
+
+<Figure plot src="/img/tutorials/linear_elasticity.png" alt="The mid-plane of the deformed cantilever coloured by the bending stress, and its deflection along the axis from FEAX on the Euler-Bernoulli and Timoshenko beam curves">
+
+**a**, The mid-plane $y = W/2$ of the cantilever from the complete code below, deformed (exaggerated so that the tip moves a quarter of the length) and coloured by the bending stress $\sigma_{xx}$: tension along the top, compression along the bottom, largest at the clamped end. The grey box is the undeformed beam. At the root FEAX gives $|\sigma_{xx}| = 0.0597$ against $P L (H/2) / I = 0.0600$ from beam theory. **b**, Deflection $-u_z$ along the beam axis ($y = W/2$, $z = H/2$). FEAX (dots) lies on beam theory for the tip load $P = t\,W H$: Euler–Bernoulli $P x^2 (3L - x) / (6EI)$ (line) and Timoshenko with its shear term (dashed). The FEAX tip deflection is 0.6 % below Euler–Bernoulli on these 10 000 HEX8 elements.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/linear_elasticity.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/linear_elasticity.py).
 
 ## Complete Code
 

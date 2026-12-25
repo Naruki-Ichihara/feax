@@ -4,6 +4,8 @@ sidebar_label: Cahn-Hilliard
 
 # Cahn-Hilliard Phase Separation
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates transient phase separation using the **Cahn-Hilliard equation** with a mixed finite element formulation. We reproduce the classic FEniCS/DOLFINx Cahn-Hilliard demo using FEAX's time-stepping infrastructure (`ImplicitPipeline`).
 
 ## Overview
@@ -211,6 +213,16 @@ result = run(
 | `t_end` | $2.5 \times 10^{-4}$ | Final simulation time (50 steps) |
 | `save_every` | 10 | VTK output interval |
 | `print_every` | 1 | Console log interval |
+
+## Result
+
+<Figure plot src="/img/tutorials/cahn_hilliard.png" alt="Snapshots of the concentration separating into droplets that coarsen, the free energy falling monotonically, and the total mass staying constant to round-off">
+
+**a**, The concentration $c$ of `examples/advance/cahn_hilliard.py`, run as written (96 × 96 QUAD4, 50 steps of $\Delta t = 5 \times 10^{-6}$): the nearly uniform mixture at $c \approx 0.63$ separates into droplets of the minority phase within the first ten steps, and the droplets then coarsen. **b**, The free energy $\int [100\,c^2(1-c)^2 + \tfrac{\lambda}{2} |\nabla c|^2]\,\mathrm dx$ falls at every step, from 5.43 to 2.70, as it must for this gradient flow. **c**, The total amount of $c$ is conserved: with zero-flux boundaries it changes by at most $6 \times 10^{-12}$ over the run, the solver tolerance.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/cahn_hilliard.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/cahn_hilliard.py).
 
 ## Solver Configuration
 

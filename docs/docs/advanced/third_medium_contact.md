@@ -4,6 +4,8 @@ sidebar_label: Third Medium Contact
 
 # Third Medium Contact
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates frictionless contact simulation using the **third-medium method** with HuHu-LuLu Hessian-based regularization. We reproduce the FElupe ex20 benchmark: two elastic bodies approaching each other through a compliant background medium on a single mesh.
 
 ## Overview
@@ -268,6 +270,16 @@ Key points:
 - `bc.replace_vals()` creates a new `DirichletBC` with updated values but the same DOF locations — no solver rebuild.
 - The previous solution `sol` is passed as the initial guess, giving Newton a good starting point for each load increment.
 - With `symmetric_elimination=False`, BC values are **not** pre-applied to the initial guess. The Newton solver drives BC DOFs to their prescribed values through the modified residual.
+
+## Result
+
+<Figure plot src="/img/tutorials/third_medium_contact.png" alt="The C-shaped body after its upper arm has been pushed down onto the lower arm, and the smallest gap between the arms falling to zero and staying there">
+
+**a**, The C-shaped body (navy) of `examples/advance/third_medium_contact.py` at the last of its 20 load steps, with its outer top corner (dot) pushed down by $0.4L$ (arrow); the grey mesh is the undeformed upper arm and the light blue mesh the third medium, which fills the gap and the space to the right. **b**, The smallest vertical gap between the inner faces of the two arms as the corner moves down. It closes almost linearly, then flattens as the medium between the faces is squeezed: the arms come into contact without passing through each other; a thin layer of compressed medium stays between them.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/third_medium_contact.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/third_medium_contact.py).
 
 ## Running the Example
 

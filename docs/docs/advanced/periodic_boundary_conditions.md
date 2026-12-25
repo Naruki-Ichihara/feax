@@ -1,5 +1,7 @@
 # Periodic Boundary Conditions
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates how to apply periodic boundary conditions in FEAX using prolongation matrices.
 
 ## Problem Description
@@ -153,6 +155,16 @@ P_3d = flat.pbc.prolongation_matrix(pairings_3d, mesh_3d, vec=3)
 
 A matching `periodic_bc_2D(unitcell, vec=..., dim=2)` convenience function is also
 available. See [Lattice Homogenization](./lattice_homogenization.md) for a complete RVE example.
+
+## Result
+
+<Figure plot src="/img/tutorials/periodic_boundary_conditions.png" alt="The periodic Poisson solution drawn over two periods with no seam at the periodic edge, and its values on the left and right edges lying on top of each other">
+
+**a**, The solution $u$ of the complete code below, drawn twice side by side ($x \in [0, 2]$): it continues across the periodic edge $x = 1$ (dashed) without a seam, although the source $x \sin 5\pi y$ itself jumps there. Top and bottom are held at $u = 0$. **b**, The two periodic edges: $u(1, y)$ (dots) lies on $u(0, y)$ (line). The prolongation matrix makes them the same unknowns, so they agree exactly, not just to the solver tolerance.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/periodic_boundary_conditions.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/periodic_boundary_conditions.py).
 
 ## Complete Code
 

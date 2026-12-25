@@ -4,6 +4,8 @@ sidebar_label: Linear Buckling
 
 # Differentiable Linear Buckling Analysis
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates linear (eigenvalue) buckling analysis with FEAX's differentiable buckling solver. We solve the buckling pencil for the lowest critical load factors and mode shapes, and differentiate the buckling factors with respect to the assembled stiffness matrices — the building block for buckling-constrained design and topology optimization.
 
 ## Overview
@@ -242,6 +244,16 @@ bf = fe.create_linear_buckling_solver(free_dofs, num_modes=4, solver="sparse",
 lambdas, modes = bf(K, Kg)
 print(lambdas)                            # ascending positive buckling factors
 ```
+
+### A column against Euler
+
+<Figure plot src="/img/tutorials/linear_buckling.png" alt="The first three buckling modes of a clamped-free column on the Euler mode shapes, and the first four critical loads against Euler's formula with and without shear">
+
+A clamped-free column, $L/h = 20$, in plane strain (80 × 4 QUAD8 elements), with $\mathbf K$ from `fe.get_jacobian` of the elastic problem and $\mathbf K_g$ from `fe.get_jacobian` of the initial-stress residual for a uniform unit compression $\sigma_{0,xx} = -1$, solved with `solver="sparse"` and `free_dofs` from the clamp. **a**, Lateral displacement of the first three modes along the mid-line, each scaled to a peak of 1, on the Euler modes $1 - \cos((2n-1)\pi x / 2L)$ (dashed). **b**, The first four critical loads $P_n = \lambda_n h$ against Euler's $P_n = ((2n-1)\pi/2L)^2 E' I$ with $E' = E/(1-\nu^2)$, and with the Timoshenko shear correction $P/(1 + P/\kappa G h)$. The first mode is within 0.1 % of both. The higher modes are shorter waves, where shear matters: they fall 2–9 % below Euler but stay within 0.1–1.6 % of the shear-corrected values.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/linear_buckling.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/linear_buckling.py).
 
 ## Gradients for Design Sensitivities
 

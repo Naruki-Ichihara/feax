@@ -77,7 +77,6 @@ const sidebars: SidebarsConfig = {
         'advanced/linear_buckling',
         'advanced/arc_length',
         'advanced/sparse_ad',
-        'advanced/cohesive_fracture',
         'advanced/third_medium_contact',
         'advanced/cahn_hilliard',
         'advanced/laminated_plates',

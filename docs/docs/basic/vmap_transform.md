@@ -1,5 +1,7 @@
 # Vectorization Transform
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates using `jax.vmap` to solve multiple finite element problems in parallel. As an example, we study how structural stiffness varies with material density using the SIMP interpolation scheme.
 
 ## Overview
@@ -146,6 +148,16 @@ jax.block_until_ready(_)
 density_values = np.linspace(0.1, 1.0, 40)
 solutions = solve_vmap_jit(density_values)
 ```
+
+## Result
+
+<Figure plot src="/img/tutorials/vmap_transform.png" alt="The mid-plane of the bent beam coloured by the bending stress, and the tip deflection against density for forty densities solved in one vmap call">
+
+**a**, The mid-plane $y = 1/2$ of the cantilever for $\rho = 0.49$, deformed (exaggerated) and coloured by the bending stress $\sigma_{xx}$; the grey box is the undeformed beam. **b**, Tip deflection against density for 40 densities from 0.1 to 1, all solved in one `jax.jit(jax.vmap(single_solve))` call (3.2 s on a GPU once compiled, 7623 DOFs each). Since the density is uniform, the stiffness scales with $E(\rho)$ and the deflection must follow $w(1)\,E(1)/E(\rho)$, close to $\rho^{-3}$ (line): the batch matches it to $10^{-13}$. At $\rho = 1$ the tip deflection, 0.0525, is 4 % below Timoshenko beam theory (0.0546), as expected for a beam only twice as long as it is deep.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/vmap_transform.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/vmap_transform.py).
 
 ## Key Takeaways
 

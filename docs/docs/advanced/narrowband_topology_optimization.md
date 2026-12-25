@@ -1,5 +1,7 @@
 # Narrow-Band & Giga-Voxel Topology Optimization
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates narrow-band topology optimization on implicit structured grids using FEAX's `StructuredGrid`, `NarrowBand`, and the matrix-free geometric multigrid solver `NarrowBandCMG` (in `feax.experimental`: usable, but its interface may still change). By solving only where material exists and never materializing the background domain, the memory peak scales with the **band** instead of the **domain** — the path to giga-voxel resolutions.
 
 ## Overview
@@ -127,6 +129,14 @@ u_full = band.scatter_sol(u_band, vec=3)      # back to the full domain (zeros o
 :::note Surface variables
 `gather_params` only maps `volume_vars`. The band's boundary faces differ from the full mesh's, so `surface_vars` must be rebuilt on the band `Problem`.
 :::
+
+<Figure plot src="/img/tutorials/narrowband_topology_optimization.png" alt="A truss-like material layout on a 2D grid with its one-ring margin band, and the difference between the band and full-domain solves falling in proportion to the void stiffness">
+
+**a**, A truss-like layout on a 120 × 60 QUAD4 grid (navy, 1800 cells), clamped on the left and loaded downward at the middle of the right edge, and the band `fe.NarrowBand.from_field(..., margin=1)` extracts from it: the material plus one ring of cells (light blue), 2582 of the 7200 cells and 2949 of the 7381 nodes. **b**, The band solve against the solve on the full grid, as the stiffness of the void cells is lowered: the largest difference on the material nodes, relative to the largest displacement, falls in proportion to $E_{\mathrm{void}}$, to $10^{-5}$ at $E_{\mathrm{void}} = 10^{-6}$. The band drops the void cells, so it is the full solve in the limit of zero void stiffness.
+
+</Figure>
+
+The script that draws this figure is [`docs/figures/narrowband_topology_optimization.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/narrowband_topology_optimization.py).
 
 ### Building the band from a field
 
