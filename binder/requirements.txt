@@ -1,0 +1,3 @@
+feax==1.1.0
+jax[cpu]==0.12.2
+matplotlib

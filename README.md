@@ -18,6 +18,8 @@
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![JAX](https://img.shields.io/badge/JAX-0.11%2B-green.svg)](https://github.com/google/jax) 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25477766.svg)](https://doi.org/10.5281/zenodo.25477766)
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Naruki-Ichihara/feax/main?labpath=notebooks%2Fquickstart.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Naruki-Ichihara/feax/blob/main/notebooks/quickstart.ipynb)
 
 **FEAX** (Finite Element Analysis with JAX) is a finite element engine for
 [simulation intelligence](https://arxiv.org/abs/2112.03235): simulation that is called
@@ -30,6 +32,18 @@ geometry parameters comes from the adjoint (implicit differentiation) of that so
 inference schemes written in JAX call it like any other function, which is what design
 optimization, inverse problems, surrogate training and computational homogenization in
 FEAX are built on.
+
+## Try it in your browser
+
+The [quickstart notebook](notebooks/quickstart.ipynb) runs in about a minute on a CPU,
+with nothing to install. It solves a 2D cantilever, takes the gradient of its compliance
+through the solver with `jax.grad`, solves 36 load directions at once with `jax.vmap`,
+and uses the gradient in a small topology optimization.
+
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/Naruki-Ichihara/feax/main?labpath=notebooks%2Fquickstart.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Naruki-Ichihara/feax/blob/main/notebooks/quickstart.ipynb)
+
+Binder can take a few minutes to start the first time it builds the environment.
 
 ## Install
 
