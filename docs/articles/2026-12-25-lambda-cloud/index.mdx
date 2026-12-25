@@ -65,20 +65,15 @@ meshing (gmsh, TetGen), I/O and plotting. Pin a release with its version, for ex
 
 The script below, `first_solve.py`, is what a new user would run first: a 4 : 1 : 1 cantilever of
 N × N/4 × N/4 HEX8 cells, clamped at one end, loaded at the other, and solved with the
-cuDSS direct solver. It prints the time from its first line, before `import jax`, to the answer,
-so import, meshing, assembly, compilation, factorization and the solve are all counted.
+cuDSS direct solver.
 
 ```python
-import time
-T0 = time.perf_counter()
-import sys
 import jax
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp
-import numpy as np
 import feax as fe
 
-n = int(sys.argv[1]); nx, ny, nz = n, n // 4, n // 4
+N = 256                                   # cells along the length; N/4 across
 lx, ly, lz = 4.0, 1.0, 1.0
 nu = 0.3
 
@@ -92,20 +87,18 @@ class LinearElasticity(fe.Problem):
     def get_surface_maps(self):
         return [lambda u, x, t: jnp.array([0., 0., t])]
 
-mesh = fe.StructuredGrid((nx, ny, nz), spacing=(lx / nx, ly / ny, lz / nz)).to_mesh()
+mesh = fe.StructuredGrid((N, N // 4, N // 4), spacing=(lx / N, 4 * ly / N, 4 * lz / N)).to_mesh()
 problem = LinearElasticity(mesh, vec=3, dim=3, ele_type="HEX8",
-                           location_fns=[lambda p: jnp.isclose(p[0], lx, 1e-5 + 0.5 * lx / nx)])
-bc = fe.DirichletBCConfig([fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[0], 0., 1e-5),
+                           location_fns=[lambda p: jnp.isclose(p[0], lx, atol=1e-5)])
+bc = fe.DirichletBCConfig([fe.DirichletBCSpec(location=lambda p: jnp.isclose(p[0], 0., atol=1e-5),
                                               component="all", value=0.)]).create_bc(problem)
-E = fe.TracedParams.create_node_var(problem, 70e3)
-surf = [(fe.TracedParams.create_uniform_surface_var(problem, -1e-3),)]
-tp = fe.TracedParams(volume_vars=(E,), surface_vars=surf)
+tp = fe.TracedParams(volume_vars=(fe.TracedParams.create_node_var(problem, 70e3),),
+                     surface_vars=[(fe.TracedParams.create_uniform_surface_var(problem, -1e-3),)])
+ts = fe.TracedStructure.from_problem(problem)
 solver = fe.create_solver(problem, bc, solver_options=fe.DirectSolverOptions(),
-                          linear=True, traced_params=tp, return_solution=False)
-u0 = fe.zero_like_initial_guess(problem, bc)
-solve = jax.jit(lambda tp: solver(tp, u0))
-u = np.asarray(solve(tp))
-print(f"N={n} dof={u.size:,}  first answer {time.perf_counter() - T0:.1f} s")
+                          linear=True, traced_params=tp, traced_structure=ts)
+u = solver(tp, traced_structure=ts)
+print(f"{u.dofs.size:,} unknowns, largest displacement {jnp.abs(u.field(0)).max():.3e}")
 ```
 
 Run it from the directory that holds it, mounted at `/work`, the image's working
@@ -113,13 +106,14 @@ directory:
 
 ```bash
 docker run --rm --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda13 \
-    python first_solve.py 256
+    python first_solve.py
 ```
 
 Anything the script writes under `/work` lands in that directory on the instance.
 
-After the first call the solver is compiled, and the same function with new parameters
-(a new load, a new modulus field) costs only the factorization and solve.
+The solver is a function of its parameters: called again with a new load or a new
+modulus field, it reuses what it has compiled and costs only the factorization and the
+solve.
 
 ## Scaling up: one node, four GPUs
 
