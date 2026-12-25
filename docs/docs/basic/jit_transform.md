@@ -1,5 +1,7 @@
 # Just-in-Time Compilation Transform
 
+import Figure from '@site/src/components/Figure';
+
 This tutorial demonstrates the performance benefits of JAX's just-in-time (JIT) compilation for finite element solvers in FEAX. JIT compilation dramatically accelerates repeated solver calls by eliminating Python overhead and enabling XLA optimizations.
 
 ## Overview
@@ -162,44 +164,30 @@ Use `.block_until_ready()` when benchmarking to account for JAX's asynchronous e
 ```python
 import matplotlib.pyplot as plt
 
-jax_blue   = '#5E94D4'
-jax_orange = '#F26B38'
+labels = ["no JIT", "JIT,\n1st call", "JIT,\n2nd call"]
+run  = np.array([time_no_jit, time_jit_compiled, time_jit_compiled])
+comp = np.array([0.0, compile_overhead, 0.0])
+x = np.arange(3)
 
-fig, ax = plt.subplots(figsize=(8, 6))
-
-categories      = ['No JIT', 'JIT\n(1st call)', 'JIT\n(2nd call)']
-execution_times = [time_no_jit, time_jit_compiled, time_jit_compiled]
-compile_times   = [0, compile_overhead, 0]
-
-x_pos = np.arange(len(categories))
-ax.bar(x_pos, execution_times, color=jax_blue,   alpha=0.85, label='Execution',    edgecolor='white', linewidth=1.5)
-ax.bar(x_pos, compile_times,   color=jax_orange, alpha=0.85, label='Compilation',  edgecolor='white', linewidth=1.5,
-       bottom=execution_times)
-
-for i, (exec_t, comp_t) in enumerate(zip(execution_times, compile_times)):
-    total = exec_t + comp_t
-    ax.text(i, total + 0.15, f'{total:.2f}s', ha='center', va='bottom', fontsize=10, fontweight='bold')
-    if exec_t > 0.5:
-        ax.text(i, exec_t / 2, f'{exec_t:.2f}s', ha='center', va='center', fontsize=9, color='white', fontweight='bold')
-    if comp_t > 0.5:
-        ax.text(i, exec_t + comp_t / 2, f'+{comp_t:.2f}s', ha='center', va='center', fontsize=9, color='white', fontweight='bold')
-
-ax.text(0.98, 0.97, f'{speedup:.1f}× faster\nafter compilation',
-        transform=ax.transAxes, ha='right', va='top', fontsize=11,
-        bbox=dict(boxstyle='round,pad=0.5', facecolor=jax_blue, alpha=0.2, edgecolor=jax_blue, linewidth=2))
-
-ax.set_ylabel('Time (s)', fontsize=12)
-ax.set_title(f'JIT Compilation Performance (Speedup: {speedup:.1f}×)', fontsize=14, fontweight='bold')
-ax.set_xticks(x_pos)
-ax.set_xticklabels(categories, fontsize=11)
-ax.legend(fontsize=11, framealpha=0.9)
-ax.grid(True, alpha=0.2, axis='y', linestyle='--')
-ax.set_axisbelow(True)
-plt.tight_layout()
-plt.savefig('jit_comparison.png', dpi=150, bbox_inches='tight')
+fig, ax = plt.subplots(figsize=(4.4, 3.2))
+ax.bar(x, run, width=0.6, color="#3C5488", label="execution")
+ax.bar(x, comp, width=0.6, bottom=run, color="#E64B35", label="compilation")
+for i, t in enumerate(run + comp):
+    ax.text(i, t + 0.25, f"{t:.2f} s", ha="center", va="bottom")
+ax.set_xticks(x, labels)
+ax.set_ylabel("time (s)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.tick_params(direction="in")
+ax.legend(frameon=False)
+fig.tight_layout()
+fig.savefig("jit_comparison.png", dpi=200, transparent=True)
 ```
 
-![JIT Performance Comparison](/img/tutorials/jit_comparison.png)
+<Figure plot width={460} src="/img/tutorials/jit_comparison.png" alt="Bar chart of solve time without JIT, on the first JIT call including compilation, and on the second JIT call">
+
+Time of one solve without `jax.jit` (7.06 s), on the first jitted call, which compiles first (13.63 s of compilation on top of the 0.53 s solve), and on the second jitted call (0.53 s): 13.4 times faster once compiled.
+
+</Figure>
 
 ## Save Solution
 

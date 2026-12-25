@@ -1,0 +1,30 @@
+# FEAX documentation figures: Arial text, LaTeX-style math, NPG colours,
+# transparent background, open axes, inward ticks, no titles.
+font.family        : sans-serif
+font.sans-serif    : Arial, Liberation Sans, Helvetica, DejaVu Sans
+font.size          : 11
+mathtext.fontset   : cm
+axes.titlesize     : 11
+axes.labelsize     : 11
+axes.linewidth     : 0.8
+axes.spines.top    : False
+axes.spines.right  : False
+axes.prop_cycle    : cycler('color', ['E64B35', '4DBBD5', '00A087', '3C5488', 'F39B7F', '8491B4', '91D1C2', 'DC0000', '7E6148', 'B09C85'])
+axes.facecolor     : none
+figure.facecolor   : none
+savefig.facecolor  : none
+savefig.transparent: True
+savefig.bbox       : tight
+savefig.dpi        : 200
+xtick.direction    : in
+ytick.direction    : in
+xtick.major.size   : 3.5
+ytick.major.size   : 3.5
+xtick.minor.size   : 2
+ytick.minor.size   : 2
+xtick.major.width  : 0.8
+ytick.major.width  : 0.8
+legend.frameon     : False
+lines.linewidth    : 1.5
+lines.markersize   : 5
+image.cmap         : npg_blue

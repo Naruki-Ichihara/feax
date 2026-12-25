@@ -1,10 +1,16 @@
 # Potential Flow: a Pure-Neumann Problem
 
+import Figure from '@site/src/components/Figure';
+
 Flow past a circular cylinder, solved as a Laplace problem whose boundary conditions are all fluxes. With no Dirichlet condition the potential is defined only up to a constant, and `create_solver(..., nullspace="constant")` fixes it. The domain carries the flux of the exact solution, so the result can be checked against it, in the potential and in the pressure on the cylinder.
 
 The full script is [`examples/basic/potential_flow.py`](https://github.com/Naruki-Ichihara/feax/blob/main/examples/basic/potential_flow.py).
 
-![Left: the speed around the cylinder, zero at the front and back stagnation points and twice the free stream at the top and bottom, with the equipotential lines. Right: the pressure coefficient on the cylinder from FEAX on the exact curve 1 - 4 sin² θ](/img/tutorials/potential_flow.png)
+<Figure plot src="/img/tutorials/potential_flow.png" alt="Speed and equipotentials around the cylinder, and the surface pressure coefficient from FEAX on the exact curve">
+
+**a**, Speed around the cylinder, $|\nabla\phi|/U$, with the equipotentials (lines): zero at the front and back stagnation points, twice the free stream at the top and bottom. **b**, Pressure coefficient on the cylinder wall, FEAX (dots) on the exact $1 - 4\sin^2\theta$ (line). Finest mesh, 1 024 QUAD9 elements.
+
+</Figure>
 
 ## The problem
 

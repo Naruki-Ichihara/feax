@@ -4,6 +4,8 @@ sidebar_label: Arc-Length Continuation
 
 # Arc-Length Continuation
 
+import Figure from '@site/src/components/Figure';
+
 A nonlinear problem is usually solved in load steps: raise the load a little and let Newton's
 method find the equilibrium nearby. That stops working where the equilibrium path turns back
 in the load. Past such a turning point there is no equilibrium at a slightly larger load, and
@@ -216,7 +218,11 @@ positive definite".
 **Arc-length continuation** starts at $\Delta s = 0.005$, halves on failure, and grows by 1.5
 up to 0.01 after a step of at most four iterations. It goes round both turning points:
 
-![Force against end displacement of the softening bar: the exact path, the arc-length steps on it through the snap-back, and the displacement-control steps that stop before the peak](/img/tutorials/arclength_snapback.png)
+<Figure plot width={460} src="/img/tutorials/arclength_snapback.png" alt="Force against end displacement of the softening bar: the exact path, the arc-length steps on it through the snap-back, and the displacement-control steps that stop before the peak">
+
+Force $s(e)$ in the softening cell against the end displacement $\lambda$. The arc-length steps (dots) follow the exact path (line) over the peak, back through the snap-back and up again; displacement control (crosses) stops at $\lambda = 0.040$, before the peak.
+
+</Figure>
 
 | | arc-length | exact |
 |---|---:|---:|

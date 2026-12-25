@@ -110,19 +110,24 @@ def surface_cp(mesh, phi):
     return th, 1.0 - (dphi_dth / (a * U)) ** 2
 
 
-print(f"{'elements':>9} {'dofs':>7} {'max |phi - exact|':>18} {'max |Cp - exact|':>17}")
-for n_theta, n_r in ((16, 4), (32, 8), (64, 16)):
-    mesh, problem, phi = solve(n_theta, n_r)
-    pe = zero_mean(problem, onp.asarray(exact_phi(onp.asarray(mesh.points))))
-    th, cp = surface_cp(mesh, phi)
-    cp_err = onp.max(abs(cp - (1 - 4 * onp.sin(th) ** 2)))
-    print(f"{n_theta * n_r:>9} {len(phi):>7} {onp.max(abs(phi - pe)):>18.3e} {cp_err:>17.3e}")
+def main():
+    print(f"{'elements':>9} {'dofs':>7} {'max |phi - exact|':>18} {'max |Cp - exact|':>17}")
+    for n_theta, n_r in ((16, 4), (32, 8), (64, 16)):
+        mesh, problem, phi = solve(n_theta, n_r)
+        pe = zero_mean(problem, onp.asarray(exact_phi(onp.asarray(mesh.points))))
+        th, cp = surface_cp(mesh, phi)
+        cp_err = onp.max(abs(cp - (1 - 4 * onp.sin(th) ** 2)))
+        print(f"{n_theta * n_r:>9} {len(phi):>7} {onp.max(abs(phi - pe)):>18.3e} {cp_err:>17.3e}")
 
-# Save the finest solution with its velocity (cell averages of grad phi)
-grad = onp.asarray(problem.fes[0].sol_to_grad(phi[:, None]))[:, :, 0, :]
-speed = onp.linalg.norm(grad.mean(axis=1), axis=1)
-data_dir = os.path.join(os.path.dirname(__file__), "data", "vtk")
-os.makedirs(data_dir, exist_ok=True)
-fe.utils.save_sol(mesh, os.path.join(data_dir, "potential_flow.vtu"),
-                  point_infos=[("potential", phi), ("potential_exact", pe)],
-                  cell_infos=[("speed", speed)])
+    # Save the finest solution with its velocity (cell averages of grad phi)
+    grad = onp.asarray(problem.fes[0].sol_to_grad(phi[:, None]))[:, :, 0, :]
+    speed = onp.linalg.norm(grad.mean(axis=1), axis=1)
+    data_dir = os.path.join(os.path.dirname(__file__), "data", "vtk")
+    os.makedirs(data_dir, exist_ok=True)
+    fe.utils.save_sol(mesh, os.path.join(data_dir, "potential_flow.vtu"),
+                      point_infos=[("potential", phi), ("potential_exact", pe)],
+                      cell_infos=[("speed", speed)])
+
+
+if __name__ == "__main__":
+    main()
