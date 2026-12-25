@@ -31,6 +31,33 @@ inference schemes written in JAX call it like any other function, which is what 
 optimization, inverse problems, surrogate training and computational homogenization in
 FEAX are built on.
 
+## Install
+
+```bash
+pip install -U jax            # or "jax[cuda13]" for NVIDIA GPUs
+pip install feax              # or "feax[cuda13]", then spineax for cuDSS (see the install guide)
+```
+
+Or run a ready-made container from the
+[GitHub Container Registry](https://github.com/Naruki-Ichihara/feax/pkgs/container/feax),
+for `linux/amd64` and `linux/arm64`:
+
+```bash
+docker run --rm -it -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cpu python my_script.py
+docker run --rm -it --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda13 python my_script.py
+```
+
+| Tag | For | Solvers |
+|---|---|---|
+| `cpu` | any machine | CHOLMOD / UMFPACK, SciPy, AMG |
+| `cpu-full` | as `cpu` | plus meshing, I/O and the `gene` toolkits |
+| `cuda13` | NVIDIA GPUs (CUDA 13 driver) | cuDSS direct solver, AMG |
+| `cuda13-full` | as `cuda13` | plus meshing, I/O and the `gene` toolkits |
+
+Every tag is also pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.1.0-cuda13`.
+The [install guide](https://naruki-ichihara.github.io/feax/getting-started/installation)
+covers extras, solvers and the images in full.
+
 ## Why FEAX?
 
 - **A solve is a function.** `create_solver` composes assembly, Dirichlet conditions and

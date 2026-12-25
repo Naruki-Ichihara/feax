@@ -90,6 +90,8 @@ jobs:
             FULL=${{ steps.meta.outputs.full }}
           load: true
           tags: feax:test
+          provenance: false
+          sbom: false
 
       # No GPU on the runners: the CUDA images only check the solver stack is installed.
       - name: Smoke test
@@ -116,6 +118,9 @@ jobs:
             VARIANT=${{ steps.meta.outputs.variant }}
             FULL=${{ steps.meta.outputs.full }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # no provenance / SBOM attestations: GHCR lists them as extra "unknown/unknown" platforms
+          provenance: false
+          sbom: false
 
       - name: Record the digest
         if: env.PUBLISH == 'true'
@@ -161,6 +166,13 @@ jobs:
         working-directory: digests/${{ matrix.flavor }}
         run: |
           V=${REF#v}; F=${{ matrix.flavor }}
+          # annotations on the multi-platform index are what the GHCR package page shows
           docker buildx imagetools create -t "$IMAGE:$V-$F" -t "$IMAGE:$F" \
+            --annotation "index:org.opencontainers.image.title=FEAX ($F)" \
+            --annotation "index:org.opencontainers.image.description=FEAX $V, the differentiable GPU finite element library in JAX, ready to run: tags cpu, cpu-full, cuda13, cuda13-full (each also pinned as <version>-<tag>) for linux/amd64 and linux/arm64. The cuda13 images include the cuDSS direct solver; run them with --gpus all." \
+            --annotation "index:org.opencontainers.image.version=$V" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --annotation "index:org.opencontainers.image.documentation=https://naruki-ichihara.github.io/feax/getting-started/installation#docker" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-3.0-or-later" \
             $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:$V-$F"
