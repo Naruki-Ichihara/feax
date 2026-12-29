@@ -13,8 +13,10 @@ import type {Line, Num, Tone} from './chart';
 import styles from './styles.module.css';
 
 /**
- * The landing page's benchmark highlights: speed (feax against the other GPU codes, Mosaic),
- * scale (cuDSS on several GPUs) and design (the largest topology run). Every number comes
+ * The landing page's benchmark highlights: speed (feax's solves and gradients on one GPU,
+ * timed by Mosaic), scale (cuDSS on one and several GPUs) and design (the largest topology
+ * run). The tiles state what FEAX reaches; the other codes of the Mosaic run appear in the
+ * charts for context, without ratios to any one of them. Every number comes
  * from static/data/bench.json, written by docs/tools/mosaic_bench_data.py; nothing is typed
  * in here. The full results live on the benchmarks page.
  */
@@ -76,11 +78,20 @@ function feaxBest(key: 'solve' | 'grad'): Line {
   return {key: 'feax', label: 'FEAX', tone: 'accent', values, detail};
 }
 
+/** The other codes in grey for context, then FEAX: its exact direct solve and the fastest of
+ *  its solvers at each size. */
 function speedLines(key: 'solve' | 'grad'): Line[] {
   const others = B.solvers.filter(s => !s.feax).map(s => (
     {key: s.name, label: s.name, tone: 'context' as Tone, values: s[key], detail: s[key].map(() => s.method)}
   ));
-  return [...others, feaxBest(key)];
+  const direct = B.solvers.find(s => s.name === 'feax');
+  const lines: Line[] = [...others];
+  if (direct) {
+    lines.push({key: 'direct', label: 'FEAX, exact', tone: 'accent2', values: direct[key],
+                detail: direct[key].map(() => direct.method)});
+  }
+  lines.push({...feaxBest(key), label: 'FEAX, fastest'});
+  return lines;
 }
 
 function Speed() {
@@ -92,13 +103,14 @@ function Speed() {
         <Link className={styles.learn} to="/benchmarks">Learn more about the benchmarks →</Link>
       </div>
       <p className={styles.lead}>
-        Solves and gradients on one GPU, against the other GPU finite element codes, timed by{' '}
+        Linear elasticity solves and their gradients on one {gpuName(B.hardware.gpu)}, from 135 to{' '}
+        {fmtN(B.sizes[B.sizes.length - 1].dofs)} unknowns, timed by{' '}
         <a href="https://github.com/pasteurlabs/mosaic">Mosaic</a>, an open benchmark for
         differentiable physics solvers.
       </p>
       <Tiles items={B.headline.map(h => ({value: h.value, label: h.label, note: shown(h.note)}))} />
       <div className={styles.charts}>
-        <LogChart title="Forward solve" sub="Linear elasticity, cantilever plate, HEX8; FEAX: its fastest solver at each size"
+        <LogChart title="Forward solve" sub="Linear elasticity, cantilever plate, HEX8; fastest: the quickest FEAX solver at each size; exact: sparse direct, cuDSS"
                   x={x} lines={speedLines('solve')} xTitle="unknowns" height={CHART_H} yTitle="time per solve" />
         <LogChart title="Gradient" sub="Compliance with respect to the density, by the adjoint"
                   x={x} lines={speedLines('grad')} xTitle="unknowns" height={CHART_H} yTitle="time per gradient" />
@@ -144,14 +156,28 @@ function Scale() {
     return ok.length ? {n: p.sizes[i], gpus: ok[0].gpus, t: ok[0].factorize[i] as number,
                         failed: p.series.filter(s => s.failed.includes(p.sizes[i])).map(s => s.gpus)} : null;
   };
+  // the largest size one GPU factorized
+  const single = (p: {sizes: number[]; series: MgSeries[]}) => {
+    const s1 = p.series.find(s => s.gpus === 1);
+    if (!s1) return null;
+    let i = p.sizes.length - 1;
+    while (i >= 0 && s1.factorize[i] == null) i--;
+    return i >= 0 ? {n: p.sizes[i], t: s1.factorize[i] as number} : null;
+  };
   const tiles = (['elasticity', 'laplace'] as const).flatMap(k => {
     const p = B.mg?.[k];
-    const r = p && reach(p);
-    if (!r) return [];
+    if (!p) return [];
     const what = k === 'elasticity' ? 'elasticity' : 'Poisson';
-    const fail = r.failed.length
-      ? `${r.failed.join(' and ')} GPU${r.failed.length > 1 || r.failed[0] > 1 ? 's' : ''}: out of memory` : undefined;
-    return [{value: fmtN(r.n), label: `unknowns, ${what}, factorized in ${fmtT(r.t)} on ${r.gpus} ${gpu}s`, note: fail}];
+    const out: {value: string; label: string; note?: string}[] = [];
+    const one = single(p);
+    if (one) out.push({value: fmtN(one.n), label: `unknowns, ${what}, factorized in ${fmtT(one.t)} on one ${gpu}`});
+    const r = reach(p);
+    if (r && r.gpus > 1) {
+      const fail = r.failed.length
+        ? `${r.failed.join(' and ')} GPU${r.failed.length > 1 || r.failed[0] > 1 ? 's' : ''}: out of memory` : undefined;
+      out.push({value: fmtN(r.n), label: `unknowns, ${what}, factorized in ${fmtT(r.t)} on ${r.gpus} ${gpu}s`, note: fail});
+    }
+    return out;
   });
   return (
     <div className={styles.block} data-reveal>

@@ -55,7 +55,7 @@ import os
 
 os.environ.setdefault("FEAX_X64", "1")          # float64 for accurate gradients
 # The per-case vmap keeps 1 live cuDSS factorization; a small cache suffices.
-os.environ.setdefault("SPINEAX_FACTOR_CACHE", "8")
+os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", "8")
 
 import csv
 from pathlib import Path

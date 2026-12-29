@@ -79,6 +79,7 @@
             "reference/feax/solvers/eigen",
             "reference/feax/solvers/linear",
             "reference/feax/solvers/newton",
+            "reference/feax/solvers/nullspace",
             "reference/feax/solvers/options",
             "reference/feax/solvers/preconditioners",
             "reference/feax/solvers/reduced",

@@ -97,4 +97,4 @@ FEAX is licensed under the GNU General Public License v3.0.
 FEAX builds upon the excellent work of:
 - [JAX](https://github.com/google/jax) for automatic differentiation and compilation
 - [JAX-FEM](https://github.com/deepmodeling/jax-fem) for inspiration and reference implementations
-- [Spineax](https://github.com/johnviljoen/spineax) for cuDSS solver implementation
+- [Spineax](https://github.com/johnviljoen/spineax) (MIT), from which the cuDSS bindings in `feax-cudss` are derived

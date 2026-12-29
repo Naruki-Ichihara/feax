@@ -16,11 +16,11 @@ buckling factors ``λ`` and their mode shapes, with four forward backends:
   ``jax.pure_callback`` that accumulates in the XLA runtime across calls (memory leak in
   long loops); prefer ``"sparse"`` unless you specifically need the JAX path.
 * ``solver="cudss"`` (:func:`_create_cudss_bf`, opt-in, GPU) — the same shift-invert
-  with ``K`` factorized ONCE per call on the GPU by cuDSS (spineax
+  with ``K`` factorized ONCE per call on the GPU by cuDSS (feax-cudss
   factor-once/solve-many) and the Arnoldi loop as traced JAX (``K_g`` SpMV + cuDSS
   SOLVE per ``lax.scan`` step); only the tiny Hessenberg eig runs in a host callback.
-  No per-call closures; factors live in spineax's fixed-capacity LRU (no accumulation
-  over optimization loops). Requires spineax + CUDA.
+  No per-call closures; factors live in feax-cudss's fixed-capacity LRU (no accumulation
+  over optimization loops). Requires feax-cudss + CUDA.
 
 The differentiable driver :func:`create_linear_buckling_solver` wraps any backend with
 an analytical eigenvalue sensitivity, so ``λ`` is ``jax.grad``-able w.r.t. the assembled
@@ -375,7 +375,7 @@ def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
     Same recast as :func:`_sparse_buckling` — ``T = -K⁻¹ K_g``, largest-magnitude
     ``μ`` give the smallest positive ``λ = 1/μ`` — but the forward is TRACED JAX:
     ``K`` (restricted to the free DoFs) is factorized ONCE per call by cuDSS
-    (``spineax.cudss.factor_solve``), and each Arnoldi iteration inside a
+    (``feax.solvers._cudss_compat.factorize``), and each Arnoldi iteration inside a
     ``lax.scan`` is one device SpMV (``K_g @ v``) plus one cuDSS SOLVE reusing
     those factors, with full (two-pass) reorthogonalization. Only the small
     ``(m, m)`` Hessenberg eigendecomposition and the convergence check run in
@@ -385,7 +385,7 @@ def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
 
     Leak/lifetime notes (this module's recurring theme):
 
-    * The factorization lives in spineax's process-global fixed-capacity LRU
+    * The factorization lives in feax-cudss's process-global fixed-capacity LRU
       cache — repeated calls in an optimization loop factorize the current ``K``
       and let the LRU evict stale factors. Nothing accumulates per call.
     * The two host callbacks are single function objects created once here and
@@ -740,7 +740,7 @@ def create_linear_buckling_solver(free_dofs, num_modes: int = 3, solver: str = "
         (exact, ``O(nf²)`` memory); ``"matfree"`` uses :func:`_matfree_buckling` (JAX
         matfree Arnoldi — equivalent, opt-in; leaks memory in long loops);
         ``"cudss"`` uses :func:`_create_cudss_bf` (GPU shift-invert: cuDSS
-        factor-once/solve-many + traced device Arnoldi — requires spineax +
+        factor-once/solve-many + traced device Arnoldi — requires feax-cudss +
         CUDA; kwargs e.g. ``num_matvecs=40``, ``matrix_type="symmetric"``).
 
     Returns
@@ -764,7 +764,7 @@ def create_linear_buckling_solver(free_dofs, num_modes: int = 3, solver: str = "
         raise ValueError(
             f"unknown buckling solver {solver!r}; expected 'sparse' (default, SciPy "
             "ARPACK matrix-free), 'dense', 'matfree' (opt-in JAX/matfree backend), "
-            "or 'cudss' (GPU shift-invert via spineax cuDSS).")
+            "or 'cudss' (GPU shift-invert via cuDSS).")
     if solver == "cudss":
         # Traced-JAX forward (cuDSS factor + device Arnoldi) with its own
         # custom_vjp wiring — GPU work must NOT run inside this driver's host

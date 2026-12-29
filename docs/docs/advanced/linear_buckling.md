@@ -94,7 +94,7 @@ Calling a jitted `bf` before an eager call raises a clear `ValueError` telling y
 | `"sparse"` (default) | Host (SciPy ARPACK + CHOLMOD/SuperLU) | $O(n_f \cdot \text{ncv})$ | The workhorse. Leak-free under repeated calls — safe inside optimization loops. |
 | `"dense"` | Device (`jnp.linalg.eigh`) | $O(n_f^2)$ | Exact reference for small/medium reduced systems; also the fallback when there are too few free DoFs for a Krylov solve. |
 | `"matfree"` | Host + nested JAX callbacks | $O(n_f \cdot \text{num\_matvecs})$ | Opt-in JAX Arnoldi (requires `matfree`). Equivalent results, but **leaks memory in long loops** — reserve for single solves. |
-| `"cudss"` | GPU (spineax cuDSS + traced Arnoldi) | sparse factor + Krylov basis | Opt-in GPU shift-invert. Fastest for large pencils; requires spineax + CUDA. |
+| `"cudss"` | GPU (cuDSS via feax-cudss + traced Arnoldi) | sparse factor + Krylov basis | Opt-in GPU shift-invert. Fastest for large pencils; requires feax-cudss + CUDA. |
 
 ### `"sparse"` — SciPy ARPACK shift-invert (default)
 
@@ -112,7 +112,7 @@ The same shift-invert via matfree's JAX Arnoldi with full reorthogonalization. R
 
 ### `"cudss"` — GPU shift-invert (opt-in)
 
-The GPU backend keeps the entire forward on the device: $\mathbf{K}$ (restricted to the free DoFs) is factorized **once per call** by cuDSS through spineax's factor-once/solve-many API, and each Arnoldi iteration inside a `lax.scan` is one device SpMV ($\mathbf{K}_g v$) plus one cuDSS SOLVE reusing those factors, with full (two-pass) reorthogonalization. Only the small $(m, m)$ Hessenberg eigendecomposition and the convergence check run in host callbacks. Factors live in spineax's fixed-capacity LRU cache, so nothing accumulates over an optimization loop.
+The GPU backend keeps the entire forward on the device: $\mathbf{K}$ (restricted to the free DoFs) is factorized **once per call** by cuDSS through feax-cudss's factor-once/solve-many API, and each Arnoldi iteration inside a `lax.scan` is one device SpMV ($\mathbf{K}_g v$) plus one cuDSS SOLVE reusing those factors, with full (two-pass) reorthogonalization. Only the small $(m, m)$ Hessenberg eigendecomposition and the convergence check run in host callbacks. Factors live in feax-cudss's fixed-capacity LRU cache, so nothing accumulates over an optimization loop.
 
 ```python
 bf = fe.create_linear_buckling_solver(
@@ -123,7 +123,7 @@ bf = fe.create_linear_buckling_solver(
 )
 ```
 
-Use `matrix_type="symmetric"` when a SIMP void floor leaves $\mathbf{K}$ near-indefinite. Requires spineax + CUDA; a clear `ImportError` is raised otherwise.
+Use `matrix_type="symmetric"` when a SIMP void floor leaves $\mathbf{K}$ near-indefinite. Requires feax-cudss + CUDA; a clear `ImportError` is raised otherwise.
 
 **Measured performance** — a 125k-DoF pencil, 4 modes, `num_matvecs=60`, on a GB10:
 

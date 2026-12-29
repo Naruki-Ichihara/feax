@@ -113,7 +113,7 @@ def main(argv=None):
     os.environ["FEAX_X64"] = "1"
     # The reference direct solves run one after another; a deep factor cache would
     # keep every one of them alive on the GPU.
-    os.environ.setdefault("SPINEAX_FACTOR_CACHE", "1")
+    os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", "1")
 
     import jax
     import jax.numpy as jnp

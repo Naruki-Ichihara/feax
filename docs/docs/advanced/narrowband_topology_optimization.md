@@ -198,7 +198,7 @@ The solver follows FEAX's `create_solver` convention: one callable `solver(rho_c
 **Components:** 8-color block (`vec`×`vec` node) Gauss–Seidel smoother, trilinear prolongation / full-weighting restriction on the compact active set, and a coarsest-level solve selected by standard FEAX `solver_options`:
 
 ```python
-# cuDSS direct factorization at the coarsest level (default; needs spineax)
+# cuDSS direct factorization at the coarsest level (default; needs feax-cudss)
 solver = cmg.create_solver(levels, b, solver_options=fe.DirectSolverOptions())
 
 # Matrix-free block-Jacobi Krylov coarse solve — no cuDSS dependency
@@ -375,7 +375,7 @@ rho = res["x"]              # (NELX, NELY, NELZ) final density grid
 - **The `keep` mask must preserve the load path** — cells near loads and supports must always stay active. If the OC update drives the density near a load below `threshold`, the band would otherwise disconnect the load from the structure and the solve becomes singular (a load node that is not in the band cannot even receive its force).
 - **Recompile amortization (`jit_after`, `bucket`)** — a band that moves every iteration would trigger a recompile per iteration under `jax.jit`. The schedule in `run_narrowband_oc` is deliberately simple: eager while the band moves (no compilation), `jit=True` from iteration `jit_after` once the band has settled; a coarser `bucket` absorbs small size flicker in the jitted tail at the cost of padding.
 - **MG-friendly dims** — use `StructuredGrid.fit(..., align=8)` (or pick dims divisible by powers of two) so `auto_levels` can build a deep hierarchy; arbitrary (including odd) sizes still coarsen via ceil-halving, but aligned dims coarsen cleanly.
-- **cuDSS vs. Krylov coarse solve** — the default cuDSS coarsest-level factorization (via spineax) is factor-once/solve-many and fastest on GPU; pass `fe.KrylovSolverOptions(...)` for a fully matrix-free fallback without the spineax/cuDSS dependency.
+- **cuDSS vs. Krylov coarse solve** — the default cuDSS coarsest-level factorization (via feax-cudss) is factor-once/solve-many and fastest on GPU; pass `fe.KrylovSolverOptions(...)` for a fully matrix-free fallback without the cuDSS dependency.
 
 ## Summary
 

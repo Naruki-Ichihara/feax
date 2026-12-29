@@ -51,12 +51,12 @@ def is_cpu() -> bool:
 def has_cudss() -> bool:
     """Check if the cuDSS direct solver is available.
 
-    Requires CUDA backend and the ``feax-cudss`` (or ``spineax``) package.
+    Requires CUDA backend and the ``feax-cudss`` package (``feax[cuda13]``).
     """
     if not is_cuda():
         return False
     try:
-        import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss or spineax)
+        import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss)
         return True
     except ImportError:
         return False
@@ -85,7 +85,7 @@ def detect_available_solver_backends(solver: str = "auto") -> tuple[str, ...]:
         if backend != "gpu":
             return False
         try:
-            import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss or spineax)
+            import feax.solvers._cudss_compat  # noqa: F401  (feax-cudss)
             return True
         except Exception:
             return False
@@ -116,10 +116,10 @@ def detect_available_solver_backends(solver: str = "auto") -> tuple[str, ...]:
         if solver == "cudss":
             if backend != "gpu":
                 raise RuntimeError(
-                    "the cuDSS solver (feax-cudss or spineax) is only enabled on the GPU"
+                    "the cuDSS solver (feax-cudss) is only enabled on the GPU"
                 )
             if not _has_cudss():
-                raise RuntimeError("spineax is not installed")
+                raise RuntimeError('feax-cudss is not installed: pip install "feax[cuda13]"')
             return ("cudss",)
         if solver == "cholmod":
             if backend != "cpu":
@@ -311,7 +311,7 @@ class CUDSSOptions:
         feax assembles (unstructured TET/HEX included). The adjoint reuses the
         same path, so ``jax.grad`` through the solve runs across the GPUs too.
         ``None`` (default) is the ordinary single-GPU path; a one-device tuple
-        runs MG mode on that one GPU. Needs a spineax build with MG mode;
+        runs MG mode on that one GPU (feax-cudss includes MG mode);
         MG phases are synchronous, and cuDSS's "btf_colamd" / "colamd"
         reorderings are unavailable there.
 

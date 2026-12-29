@@ -109,7 +109,7 @@ def append_row(path, columns, row):
 def main(argv=None):
     args = parse_args(argv)
     os.environ["FEAX_X64"] = "1"
-    os.environ.setdefault("SPINEAX_FACTOR_CACHE", "2")
+    os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", "2")
     t_setup0 = perf_counter()
 
     import jax

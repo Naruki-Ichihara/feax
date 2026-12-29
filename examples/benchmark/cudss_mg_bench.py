@@ -1,4 +1,4 @@
-"""cuDSS MG-mode scaling for spineax: one SPD system, factorized on 1..k GPUs.
+"""cuDSS MG-mode scaling with feax-cudss: one SPD system, factorized on 1..k GPUs.
 
 Two matrices (upper-triangle CSR, SPD -> Cholesky):
 
@@ -18,8 +18,8 @@ and prints the per-GPU memory in use after factorization (nvidia-smi), since
 spreading the factors is the point of MG mode. Run with
 XLA_PYTHON_CLIENT_PREALLOCATE=false so XLA leaves the other GPUs to cuDSS.
 
-    python examples/benchmark/spineax_mg_bench.py --n 60 80 100 --repeat 3
-    python examples/benchmark/spineax_mg_bench.py --problem elasticity --n 32 48 64
+    python examples/benchmark/cudss_mg_bench.py --n 60 80 100 --repeat 3
+    python examples/benchmark/cudss_mg_bench.py --problem elasticity --n 32 48 64
 """
 
 import argparse
@@ -34,7 +34,7 @@ import scipy.sparse as sp
 
 jax.config.update("jax_enable_x64", True)
 
-from spineax import cudss  # noqa: E402
+from feax_cudss import cudss  # noqa: E402
 
 
 def laplacian_upper(n):
@@ -135,7 +135,7 @@ def main():
     ap.add_argument("--n", type=int, nargs="+", default=[60, 80, 100])
     ap.add_argument("--problem", choices=("laplace", "elasticity"), default="laplace")
     ap.add_argument("--repeat", type=int, default=3)
-    ap.add_argument("--out", default="spineax_mg_bench.json")
+    ap.add_argument("--out", default="cudss_mg_bench.json")
     ap.add_argument("--cases", nargs="+", default=None,
                     help="only these cases (single, mg1, mg2, ...); default all the GPUs allow")
     args = ap.parse_args()

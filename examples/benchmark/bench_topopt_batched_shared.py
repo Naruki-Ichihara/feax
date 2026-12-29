@@ -104,7 +104,7 @@ def append_row(out_path, row):
 def main(argv=None):
     args = parse_args(argv)
     os.environ["FEAX_X64"] = "1"
-    os.environ.setdefault("SPINEAX_FACTOR_CACHE", "2")
+    os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", "2")
 
     import jax
     import jax.numpy as jnp

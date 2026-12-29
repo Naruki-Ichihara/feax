@@ -244,8 +244,8 @@ def factorize(traced_params)
 One factorization of the mean reduced operator per group of
 ``share`` designs (one cuDSS entry each, kept alive), for
 ``solver(traced_params, factors=...)``. Keep the batch order and size
-while reusing them; set ``SPINEAX_FACTOR_CACHE`` (before spineax is
-imported) to at least the number of groups.
+while reusing them; set ``FEAX_CUDSS_FACTOR_CACHE`` to at least the
+number of groups.
 
 #### operator\_signature
 

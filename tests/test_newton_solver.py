@@ -33,7 +33,7 @@ def has_cudss():
     if not has_gpu():
         return False
     try:
-        from spineax.cudss.solver import analyze  # noqa: F401
+        from feax_cudss.cudss.solver import analyze  # noqa: F401
         return True
     except Exception:
         return False
@@ -41,7 +41,7 @@ def has_cudss():
 
 requires_cudss = pytest.mark.skipif(
     not has_cudss(),
-    reason="cuDSS not available (requires GPU + spineax)"
+    reason="cuDSS not available (requires GPU + feax-cudss)"
 )
 
 

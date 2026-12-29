@@ -352,7 +352,7 @@ def test_grad_matches_analytic_scalar():
     assert onp.allclose(onp.asarray(g), dc, rtol=1e-6, atol=1e-8 * onp.abs(dc).max())
 
 
-@pytest.mark.skipif(_factorize is None, reason="cuDSS (spineax) not available")
+@pytest.mark.skipif(_factorize is None, reason="cuDSS (feax-cudss) not available")
 def test_cudss_coarse_level_with_padding():
     # regression: the padded coarsest RHS must match the factorized matrix size
     grid = fe.StructuredGrid((8, 4, 4))
@@ -479,7 +479,7 @@ def test_face_load_matches_feax_surface_traction_and_rhs_grad():
     assert onp.allclose(onp.asarray(gb), lam, rtol=1e-8, atol=1e-12)
 
 
-@pytest.mark.skipif(_factorize is None, reason="cuDSS (spineax) not available")
+@pytest.mark.skipif(_factorize is None, reason="cuDSS (feax-cudss) not available")
 def test_solver_under_outer_jit_with_cudss():
     mesh, grid, rho, kx, faces = _box_setup()
     cmg = NarrowBandCMG(grid, lambda ni, nj, nk, nx, ny, nz: nj == ny, bucket=64)
@@ -493,7 +493,7 @@ def test_solver_under_outer_jit_with_cudss():
     assert onp.allclose(onp.asarray(g_j), onp.asarray(g_e), rtol=1e-8)
 
 
-@pytest.mark.skipif(_factorize is None, reason="cuDSS (spineax) not available")
+@pytest.mark.skipif(_factorize is None, reason="cuDSS (feax-cudss) not available")
 def test_mixed_precision_matches_double():
     mesh, grid, rho, kx, faces = _box_setup()
     mat = KernelMaterial.from_problem(SimpElasticity, grid, 3, additional_info=(0.3,))

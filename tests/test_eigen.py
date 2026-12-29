@@ -25,16 +25,16 @@ def has_gpu():
         return False
 
 
-def has_spineax():
+def has_feax_cudss():
     try:
-        from spineax.cudss.solver import analyze  # noqa: F401
+        from feax_cudss.cudss.solver import analyze  # noqa: F401
         return has_gpu()
     except ImportError:
         return False
 
 
-requires_cudss = pytest.mark.skipif(not has_spineax(),
-                                    reason="spineax/cuDSS or GPU not available")
+requires_cudss = pytest.mark.skipif(not has_feax_cudss(),
+                                    reason="feax-cudss or GPU not available")
 
 
 # ---------------------------------------------------------------------------

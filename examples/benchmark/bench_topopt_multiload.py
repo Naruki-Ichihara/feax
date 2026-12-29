@@ -121,8 +121,8 @@ def main(argv=None):
     args = parse_args(argv)
     os.environ["FEAX_X64"] = "1"
     # One live factorization per design is all the optimization needs; a deeper
-    # spineax factor cache only pins GPU memory with stale factors.
-    os.environ.setdefault("SPINEAX_FACTOR_CACHE", "2")
+    # feax-cudss factor cache only pins GPU memory with stale factors.
+    os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", "2")
 
     import jax
     import jax.numpy as jnp

@@ -47,7 +47,7 @@ operator $J=J^\mathsf{T}$ the same token also solves the adjoint
 ($\boldsymbol{\lambda}=J^{-\mathsf{T}}\mathbf{v}=J^{-1}\mathbf{v}$) with **no
 refactorization** — this is what `reuse_factorization=True` exploits for gradients and for
 `vmap`-over-RHS (factor once, multi-RHS solve). Factors live in a process-global LRU cache
-(`SPINEAX_FACTOR_CACHE`).
+(`FEAX_CUDSS_FACTOR_CACHE`).
 
 **Takeaway.** Exact to round-off. Setup = symbolic analysis only; every solve re-runs the
 numeric factorization (3D fill makes it super-linear in DOF). Fastest when memory permits

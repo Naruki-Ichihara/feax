@@ -126,8 +126,8 @@ t = Tesseract.from_image("ghcr.io/naruki-ichihara/feax-linear-elasticity:1.0.1")
 ```
 
 For the cuDSS direct solver on a GPU, follow the `cuda13` variant of feax's
-`docker/Dockerfile`: install `jax[cuda13]` and the cuDSS wheels, then build
-spineax from source with `--no-deps` (the `feax` solver of
+`docker/Dockerfile`: install `jax[cuda13]` and `feax[cuda13]`, whose `feax-cudss`
+wheel brings the cuDSS bindings (the `feax` solver of
 [Mosaic](https://github.com/pasteurlabs/mosaic) is a worked example of a GPU image).
 
 ## What a call costs when the mesh changes

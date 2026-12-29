@@ -2,7 +2,7 @@
 
 The same linear-elasticity solve, and its gradient with respect to the load, on the
 ordinary single-GPU path and in MG mode over two GPUs, must agree. Skipped without two
-GPUs or without a spineax build that has MG mode.
+GPUs or without a feax-cudss that has MG mode.
 """
 
 import inspect
@@ -18,14 +18,14 @@ def _mg_ready():
     try:
         if len(jax.devices("gpu")) < 2:
             return False
-        from spineax.cudss.solver import analyze
+        from feax_cudss.cudss.solver import analyze
         return "devices" in inspect.signature(analyze).parameters
     except Exception:
         return False
 
 
 pytestmark = [pytest.mark.cuda,
-              pytest.mark.skipif(not _mg_ready(), reason="needs 2 GPUs and spineax with cuDSS MG mode")]
+              pytest.mark.skipif(not _mg_ready(), reason="needs 2 GPUs and feax-cudss with cuDSS MG mode")]
 
 E, NU, L = 70e3, 0.3, 20.0
 

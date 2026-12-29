@@ -154,10 +154,9 @@ the groups of a batch and the adjoint solve re-factorize one cuDSS entry
 in place: one symbolic analysis and one factorization&#x27;s memory per
 evaluation, and no factorization at all in the adjoint of a single group.
 
-Memory: spineax keeps up to ``SPINEAX_FACTOR_CACHE`` entries (default 8)
-and cannot free one inside ``jit``, so each evaluation&#x27;s entry stays
-resident until a later one evicts it. On a large mesh set
-``SPINEAX_FACTOR_CACHE=1`` (before spineax is imported) to keep exactly one.
+Memory: feax-cudss keeps up to ``FEAX_CUDSS_FACTOR_CACHE`` entries (1 as
+``import feax`` sets it) and cannot free one inside ``jit``, so each
+evaluation&#x27;s entry stays resident until a later one evicts it.
 
 Parameters
 ----------
@@ -186,7 +185,7 @@ Parameters
 - **coarse_solver** (*str, default &quot;pinv&quot;*): AMJax coarse-grid solver (&quot;pinv&quot;, &quot;lu&quot;, &quot;qr&quot;, &quot;jacobi&quot;).
 - **strength** (*float, optional*): SA strength-of-connection threshold (PyAMG default when None).
 - **block_size** (*int, optional*): Size of the nodal blocks the aggregation works on. ``None`` (default): the number of components of a single vector field (3 for 3D elasticity), else 1. Matters together with ``strength``.
-- **prolongation** (*str, default &quot;jacobi&quot;*): How the tentative prolongation is smoothed: ``&quot;jacobi&quot;`` (PyAMG default) or ``&quot;energy&quot;`` (energy minimization, 4 CG steps). On stretched elements ``&quot;energy&quot;`` with ``strength`` around 0.1 keeps the coarse levels small.
+- **prolongation** (*str, default &quot;jacobi&quot;*): How the tentative prolongation is smoothed: ``&quot;jacobi&quot;`` (PyAMG default) or ``&quot;energy&quot;`` (energy minimisation, 4 CG steps). On stretched elements ``&quot;energy&quot;`` with ``strength`` around 0.1 keeps the coarse levels small.
 - **rebuild_every** (*int or None, default None*): Newton-only: how often to rebuild the hierarchy from the *current* tangent during a nonlinear solve (the near-null-space is always reused).
 - **lag_tol** (*float, default 1e-3*): Adaptive-lag trigger: rebuild when the per-step linear solve&#x27;s relative residual exceeds this.
 

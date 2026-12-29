@@ -124,7 +124,7 @@ cuDSS's multi-GPU mode (`CUDSSOptions(devices=...)`; see
 [Scale: one direct solve on several GPUs](../examples/multi_gpu_direct.md)).
 
 `feax-cudss` is derived from [spineax](https://github.com/johnviljoen/spineax)
-(MIT). If spineax is installed instead, FEAX uses it as a fallback.
+(MIT).
 
 Check that the bindings load on the GPU:
 
@@ -132,9 +132,9 @@ Check that the bindings load on the GPU:
 python -c "import feax_cudss.cudss, jax; print(jax.default_backend())"   # gpu
 ```
 
-> **Upgrading from FEAX 1.1 or earlier:** the spineax build steps are no longer
-> needed. `pip install -U "feax[cuda13]"` installs `feax-cudss`, which FEAX prefers
-> over an installed spineax; `pip uninstall spineax` is optional.
+> **Upgrading from FEAX 1.1 or earlier:** `pip install -U "feax[cuda13]"` installs
+> `feax-cudss`, which replaces the spineax that earlier versions built from source;
+> FEAX no longer uses spineax, so `pip uninstall spineax` removes it.
 
 ## Docker
 

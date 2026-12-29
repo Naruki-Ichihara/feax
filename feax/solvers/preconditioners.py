@@ -312,10 +312,9 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
     in place: one symbolic analysis and one factorization's memory per
     evaluation, and no factorization at all in the adjoint of a single group.
 
-    Memory: spineax keeps up to ``SPINEAX_FACTOR_CACHE`` entries (default 8)
-    and cannot free one inside ``jit``, so each evaluation's entry stays
-    resident until a later one evicts it. On a large mesh set
-    ``SPINEAX_FACTOR_CACHE=1`` (before spineax is imported) to keep exactly one.
+    Memory: feax-cudss keeps up to ``FEAX_CUDSS_FACTOR_CACHE`` entries (1 as
+    ``import feax`` sets it) and cannot free one inside ``jit``, so each
+    evaluation's entry stays resident until a later one evicts it.
 
     Parameters
     ----------
@@ -333,7 +332,7 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
         separated): a batch of BCC lattices went from up to 2086 CG iterations
         to 68. Default ``False`` (the plain mean preconditioner).
 
-    Requires cuDSS (``spineax``).
+    Requires cuDSS (``feax-cudss``).
     """
     if matrix_type not in _CUDSS_MTYPE:
         raise ValueError(f"matrix_type must be one of {tuple(_CUDSS_MTYPE)}, got {matrix_type!r}.")

@@ -225,9 +225,9 @@ def main(argv=None):
     os.environ["FEAX_X64"] = "1" if args.x64 else "0"
     if args.preallocate:
         os.environ["FEAX_PREALLOCATE"] = "1"
-    # vmap-lhs batches the MATRIX -> B live factorizations at once; size the spineax
+    # vmap-lhs batches the MATRIX -> B live factorizations at once; size the feax-cudss
     # factor cache above B so it does not evict tokens ("unknown/evicted token").
-    os.environ.setdefault("SPINEAX_FACTOR_CACHE", str(max(16, args.batch + 4)))
+    os.environ.setdefault("FEAX_CUDSS_FACTOR_CACHE", str(max(16, args.batch + 4)))
 
     import jax
     import jax.numpy as jnp

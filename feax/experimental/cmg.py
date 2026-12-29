@@ -44,7 +44,7 @@ the assembled operator and the solution are identical.
 
 Smoother: 8-colour block (``vec x vec`` node) Gauss-Seidel. Transfers:
 trilinear prolongation / full-weighting restriction on the compact active set.
-Coarsest level: cuDSS (via spineax, default) or a matrix-free block-Jacobi
+Coarsest level: cuDSS (via feax-cudss, default) or a matrix-free block-Jacobi
 Krylov solve — selected by the feax ``solver_options`` passed to
 :meth:`NarrowBandCMG.create_solver`.
 
@@ -655,7 +655,7 @@ class NarrowBandCMG:
                         tol=float(getattr(solver_options, "tol", 1e-10)),
                         maxit=int(getattr(solver_options, "maxiter", 2000)))
         if _factorize is None:
-            raise ImportError("cuDSS coarse solve needs spineax; pass a "
+            raise ImportError("cuDSS coarse solve needs feax-cudss; pass a "
                               "KrylovSolverOptions for the matrix-free coarse solve")
         return dict(cudss=True, name="cudss", tol=0.0, maxit=0)
 

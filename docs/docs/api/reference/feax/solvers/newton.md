@@ -45,7 +45,8 @@ def create_newton_solver(problem,
                          symmetric_elimination: bool = True,
                          traced_structure=None,
                          preconditioner=None,
-                         adjoint_preconditioner=None)
+                         adjoint_preconditioner=None,
+                         extra_state=None)
 ```
 
 Create a differentiable nonlinear Newton solver.
@@ -57,6 +58,7 @@ The Newton iteration always runs adaptively (to ``newton_options.tol`` /
 Parameters
 ----------
 - **extra_residual_fn** (*callable, optional*): Additional residual: ``extra_residual_fn(sol_flat) -&gt; residual_flat``. Dirichlet BC rows of the extra residual are zeroed automatically. Two paths, chosen by ``linear_options``:
+- **extra_state** (*pytree, optional*): A sample state for ``extra_residual_fn``. When given, the extra residual is called as ``extra_residual_fn(sol_flat, extra_state)`` and every solve takes the current state as ``solver(..., extra_state=...)`` — a runtime argument of the compiled kernels, so it can change from one solve to the next (e.g. the damage history of a cohesive law). Omitted in a call, the sample is used. Not differentiated.
 
 
 #### create\_armijo\_line\_search\_scan

@@ -100,6 +100,24 @@ superset), colors it, and returns ``(jac_fn, pattern_csr)`` where
 ``jac_fn(x) -&gt; CSRMatrix`` runs one JVP/VJP per color (jit-safe, fixed
 structure). Cost per call: ``num_colors`` AD passes of ``f``.
 
+#### parametric\_sparse\_jacobian\_fn
+
+```python
+def parametric_sparse_jacobian_fn(f: Callable,
+                                  x_sample,
+                                  p_sample,
+                                  *,
+                                  mode=None) -> Tuple[Callable, sp.csr_matrix]
+```
+
+Sparse Jacobian in ``x`` of ``f(x, p)``, with ``p`` a runtime argument.
+
+Like :func:`sparse_jacobian_fn`, but the returned ``jac_fn(x, p)`` takes the
+parameters ``p`` (any pytree) at call time, so a jitted caller does not bake
+them in. The sparsity is detected once from ``f(·, p_sample)``; asdex
+analyses the program structurally, so the pattern does not depend on the
+values of ``p``.
+
 #### sparse\_hessian\_fn
 
 ```python

@@ -78,7 +78,7 @@ The preconditioner only has to be close, not current: reuse the
 factors over several calls -- e.g. the iterations of an optimization
 -- and factorize again (at the current parameters) when the CG counts
 have grown too much. The batch must keep its order and ``share``
-while the factors are reused. spineax keeps ``SPINEAX_FACTOR_CACHE``
+while the factors are reused. feax-cudss keeps ``FEAX_CUDSS_FACTOR_CACHE``
 entries (read at each new entry): set it to at least the number of
 groups, or an evicted group is re-factorized from its stored mean on
 every use (correct, but no reuse).

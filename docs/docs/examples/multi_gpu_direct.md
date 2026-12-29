@@ -103,22 +103,15 @@ The analysis (reordering and symbolic factorization) does not get faster with mo
 cuDSS path currently analyses again on every solver call, so for large systems that analysis
 time is part of every solve.
 
-The timing script, [`examples/benchmark/spineax_mg_bench.py`](https://github.com/Naruki-Ichihara/feax/blob/main/examples/benchmark/spineax_mg_bench.py), calls spineax directly. It times the analysis, the refactorization and the solve for the
+The timing script, [`examples/benchmark/cudss_mg_bench.py`](https://github.com/Naruki-Ichihara/feax/blob/main/examples/benchmark/cudss_mg_bench.py), calls feax-cudss directly. It times the analysis, the refactorization and the solve for the
 ordinary single-GPU handle and for MG mode on one to four GPUs, and records the memory of every
 GPU after factorization.
 
 ## What you need
 
-- A spineax built with cuDSS MG mode: its `analyze` takes `devices`. The PyPI release does not
-  have it yet; build it from the fork that does, after FEAX and with `--no-deps` as in
-  [Installation](../getting-started/installation.md):
-
-  ```bash
-  pip install --no-deps lineax
-  pip install --no-build-isolation --no-deps git+https://github.com/Naruki-Ichihara/spineax.git
-  ```
-
-  Without it FEAX raises a `RuntimeError` that says so, rather than quietly solving on one GPU.
+- `feax[cuda13]`, whose `feax-cudss` includes cuDSS MG mode (see
+  [Installation](../getting-started/installation.md)). Without MG mode FEAX raises a
+  `RuntimeError` that says so, rather than quietly solving on one GPU.
 - Run with `XLA_PYTHON_CLIENT_PREALLOCATE=false`, so that XLA does not reserve the memory of
   the other GPUs before cuDSS needs it.
 

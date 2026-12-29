@@ -58,7 +58,7 @@ def has_cudss() -> bool
 
 Check if the cuDSS direct solver is available.
 
-Requires CUDA backend and the ``spineax`` package.
+Requires CUDA backend and the ``feax-cudss`` package (``feax[cuda13]``).
 
 #### has\_spsolve
 
@@ -215,7 +215,7 @@ Parameters
 - **matrix_type** (*CUDSSMatrixType or str or int, default SYMMETRIC*): Matrix type determining factorization method: - GENERAL: Non-symmetric (uses LU factorization) - SYMMETRIC: Symmetric indefinite (uses LDLT factorization) - HERMITIAN: Hermitian indefinite (uses LDLT for complex) - SPD: Symmetric Positive Definite (uses Cholesky factorization) - HPD: Hermitian Positive Definite (uses Cholesky for complex)
 - **matrix_view** (*CUDSSMatrixView or str or int, default FULL*): Which portion of the matrix is provided: - FULL: All entries provided - UPPER: Upper triangular portion only - LOWER: Lower triangular portion only
 - **device_id** (*int, default 0*): CUDA device ID to use. With ``devices``, the device that holds the matrix and the right-hand sides; it must be one of ``devices`` (the first of them is taken when it is not).
-- **devices** (*tuple of int, optional*): GPU ordinals for cuDSS multi-GPU (MG) mode, e.g. ``(0, 1, 2, 3)``: one process factorizes and solves the system across these GPUs, so a mesh whose factors do not fit on one GPU still solves directly, on any mesh feax assembles (unstructured TET/HEX included). The adjoint reuses the same path, so ``jax.grad`` through the solve runs across the GPUs too. ``None`` (default) is the ordinary single-GPU path; a one-device tuple runs MG mode on that one GPU. Needs a spineax build with MG mode; MG phases are synchronous, and cuDSS&#x27;s &quot;btf_colamd&quot; / &quot;colamd&quot; reorderings are unavailable there.
+- **devices** (*tuple of int, optional*): GPU ordinals for cuDSS multi-GPU (MG) mode, e.g. ``(0, 1, 2, 3)``: one process factorizes and solves the system across these GPUs, so a mesh whose factors do not fit on one GPU still solves directly, on any mesh feax assembles (unstructured TET/HEX included). The adjoint reuses the same path, so ``jax.grad`` through the solve runs across the GPUs too. ``None`` (default) is the ordinary single-GPU path; a one-device tuple runs MG mode on that one GPU (feax-cudss includes MG mode); MG phases are synchronous, and cuDSS&#x27;s &quot;btf_colamd&quot; / &quot;colamd&quot; reorderings are unavailable there.
 
 
 Examples
@@ -337,6 +337,7 @@ Parameters
 - **line_search_c1** (*float, default 1e-4*): Armijo sufficient decrease constant.
 - **line_search_rho** (*float, default 0.5*): Backtracking shrink factor (alpha *= rho).
 - **raise_on_line_search_failure** (*bool, default True*): Raise :class:`NewtonLineSearchError` when the Armijo backtracking exhausts ``line_search_max_backtracks`` without finding a descent step (effectively ``alpha → 0``).  A failed line search indicates the proposed Newton direction is not a descent direction — almost always a sign of a bug elsewhere (e.g. an inconsistent Jacobian or a wrong linear-solve result), so failing loudly is the safer default.  Enforced by the unified callback Newton solver (the iteration runs as a host loop, so the error surfaces normally).
+- **line_search** (*bool, default True*): Backtrack along the Newton step until the residual norm decreases. ``False`` takes every full step (stopping only if the residual turns non-finite or ``max_iter`` is reached). Use it with a tangent that is not the exact derivative, such as the secant stiffness of ``CohesiveInterface.create_damage_fns(..., tangent=&quot;secant&quot;)``: such an iteration converges but its residual norm need not fall at every step, so the backtracking would stop it early. Honored by the solvers built with ``extra_residual_fn`` (assembled and matrix-free paths).
 - **verbose** (*bool, default False*): Print the residual norm at each Newton iteration. Emitted with ``jax.debug.print`` so it works inside the traced ``lax.while_loop`` (and under ``jax.jit`` / ``jax.vmap``). This is independent of the *linear* solver&#x27;s ``verbose`` (``DirectSolverOptions`` / ``KrylovSolverOptions``), which controls linear-solve diagnostics.
 
 
@@ -467,7 +468,7 @@ Parameters
 - **tol** (*float, default 1e-10*): Relative tolerance for the iterative solver.
 - **atol** (*float, default 1e-10*): Absolute tolerance for the iterative solver.
 - **maxiter** (*int, default 10000*): Maximum number of iterations.
-- **restart** (*int, optional*): Restart parameter for GMRES. Only used when solver=&#x27;gmres&#x27;. If None, defaults to min(200, n) where n is the system size.
+- **restart** (*int, optional*): Restart parameter for GMRES. Only used when solver=&#x27;gmres&#x27;. If None, 20 (the hybrid Newton-Krylov path of ``extra_residual_fn`` uses min(200, n), n the system size).
 - **x0_fn** (*callable, optional*): Custom function to compute initial guess: f(current_sol) -&gt; x0.
 - **operator** (*str, default &quot;auto&quot;*): How the Krylov method multiplies by the operator: - &quot;matfree&quot;: the matrix-free matvec (a residual JVP); nothing assembled. - &quot;assembled&quot;: the assembled CSR values, laid out as ELL for patterns   with near-uniform rows (one gather and a row sum per product). The   fastest product, at the cost of one assembly and the matrix in memory. - &quot;auto&quot;: &quot;assembled&quot; when the values exist anyway (a preconditioner   such as :func:`feax.jacobi` assembled them), else &quot;matfree&quot;.
 
@@ -476,7 +477,7 @@ Notes
 -----
 The preconditioner is not an option: pass it to :func:`feax.create_solver`
 as ``preconditioner=`` (e.g. :func:`feax.jacobi`, :func:`feax.amg`, or any
-``preconditioner(op) -&gt; M`` callable); see :mod:`feax.solvers.preconditioners`.
+``preconditioner(op) -&gt; M`` callable); see :mod:``0.
 
 #### uses\_x0
 

@@ -1,64 +1,44 @@
-"""Compatibility shim mapping feax's cuDSS calls onto upstream spineax.
+"""The one place feax calls cuDSS: a thin layer over ``feax_cudss``.
 
-feax historically targeted a fork of spineax that exposed
-``spineax.cudss.factor_solve`` (``factorize`` / ``solve_with``) and
-``spineax.cudss.solver.CuDSSSolver``. Upstream spineax (johnviljoen / the
-official PyPI release) provides the same capability through
-``spineax.cudss.solver.analyze`` / ``solve`` instead. This module adapts the
-signatures so the rest of feax is unchanged and the spineax API surface feax
-depends on lives in exactly one place.
+``feax_cudss`` (the ``feax-cudss`` wheel, installed by ``feax[cuda13]``) exposes
+cuDSS as JAX FFI calls in phases: ``analyze`` (symbolic analysis and pivot
+order), ``factorize`` / ``refactorize`` (numeric factorization) and ``solve``.
+feax's solvers use the one-shot ``factorize`` / ``solve_with`` / ``CuDSSSolver``
+below, so the cuDSS API surface feax depends on lives in exactly one place.
+``feax-cudss`` is derived from spineax (MIT).
 
 Notes on the mapping
 --------------------
 * ``factorize(values, offsets, columns, device_id=, mtype_id=, mview_id=)`` ->
-  ``analyze(values, offsets, columns, mtype_id=, mview_id=, device_id=)``.
-  The keyword names already match; ``analyze`` accepts the raw cuDSS enum ints
-  feax passes (mtype: general=0/symmetric=1/spd=3; mview: full=0/upper=1/lower=2).
-  Upstream splits analysis (``analyze``) from re-factorization with new values
-  (``factorize``/``refactorize`` on an existing token); mapping feax's one-shot
-  ``factorize`` onto ``analyze`` preserves the current analyze-every-call
-  behaviour exactly (a future optimisation could reuse the analysed token).
+  ``analyze(...)`` then the numeric ``factorize(token, values)``. ``analyze``
+  takes the raw cuDSS enum ints feax passes (mtype: general=0/symmetric=1/spd=3;
+  mview: full=0/upper=1/lower=2). feax analyzes on every call (a future
+  optimisation could reuse the analysed token through ``refactorize``).
 * ``solve_with(token, b, device_id=)`` -> ``solve(token, b)``. The device is
   baked into the token at ``analyze`` time, so ``device_id`` is accepted for
   signature compatibility and ignored here.
-* ``CuDSSSolver`` is reproduced as an ``equinox`` module with the same static
-  fields and a ``__call__(b, csr_values) -> (x, aux)`` returning a 2-tuple, as
-  the fork did.
+* ``CuDSSSolver`` is an ``equinox`` module with static pattern fields and a
+  ``__call__(b, csr_values) -> (x, aux)`` returning a 2-tuple.
 """
 
 import equinox as eqx
 from jax import Array
 
-# Imported eagerly so that importing this shim fails with ImportError when
-# spineax is absent — exactly as the old ``from spineax.cudss.factor_solve
-# import ...`` did, keeping every caller's try/except (and cmg's ``is None``
-# sentinel) working unchanged.
+# Imported eagerly so that importing this module fails with ImportError when
+# feax-cudss is absent, which every caller's try/except (and cmg's ``is None``
+# sentinel) relies on.
 #
-# Upstream splits the fork's one-shot ``factorize`` into two phases: ``analyze``
-# does the symbolic analysis + pivot order only (an un-factorized token), and
-# ``factorize(token, values)`` performs the numeric factorization. The fork's
-# ``factor_solve.factorize`` did both, so the shim chains them.
-#
-# feax-cudss (a prebuilt wheel of spineax under its own name) is preferred;
-# spineax is the fallback, so existing installs keep working.
-try:
-    from feax_cudss.cudss.solver import (
-        analyze as _analyze,
-        factorize as _numeric_factorize,
-        refactorize as _numeric_refactorize,
-        release,
-        solve as _solve,
-    )
-    BACKEND = "feax-cudss"
-except ImportError:
-    from spineax.cudss.solver import (
-        analyze as _analyze,
-        factorize as _numeric_factorize,
-        refactorize as _numeric_refactorize,
-        release,
-        solve as _solve,
-    )
-    BACKEND = "spineax"
+# ``analyze`` does the symbolic analysis + pivot order only (an un-factorized
+# token) and ``factorize(token, values)`` the numeric factorization; feax's
+# one-shot ``factorize`` below chains the two.
+from feax_cudss.cudss.solver import (
+    analyze as _analyze,
+    factorize as _numeric_factorize,
+    refactorize as _numeric_refactorize,
+    release,
+    solve as _solve,
+)
+BACKEND = "feax-cudss"
 
 
 def _analyze_on(csr_values, csr_offsets, csr_columns, *, device_id, mtype_id, mview_id, devices):
@@ -73,8 +53,8 @@ def _analyze_on(csr_values, csr_offsets, csr_columns, *, device_id, mtype_id, mv
         if "devices" not in str(e):
             raise
         raise RuntimeError(
-            "CUDSSOptions(devices=...) needs cuDSS multi-GPU (MG) mode: install "
-            "feax-cudss; the installed spineax has no `devices` argument") from e
+            "CUDSSOptions(devices=...) needs cuDSS multi-GPU (MG) mode, which the "
+            "installed feax-cudss does not have: pip install -U feax-cudss") from e
 
 
 def factorize(csr_values, csr_offsets, csr_columns, *,
@@ -90,7 +70,7 @@ def refactorize(token, csr_values):
     """Numerically re-factorize ``token``'s matrix with new values on the same
     pattern, keeping its symbolic analysis (reordering) and its memory.
 
-    The returned token replaces ``token`` (spineax renames the entry; using
+    The returned token replaces ``token`` (feax-cudss renames the entry; using
     the old token afterwards re-factorizes it from scratch).
     """
     return _numeric_refactorize(token, csr_values)
@@ -100,7 +80,7 @@ def solve_with(token, b_values, device_id: int = 0):
     """Solve ``A x = b`` reusing the factorization referenced by ``token``.
 
     ``device_id`` is accepted for backward-compatible call sites but ignored:
-    upstream binds the device to the token at ``analyze`` time.
+    the device is bound to the token at ``analyze`` time.
     """
     return _solve(token, b_values)
 
@@ -108,9 +88,8 @@ def solve_with(token, b_values, device_id: int = 0):
 class CuDSSSolver(eqx.Module):
     """cuDSS direct solver wrapper (sparsity pattern static for vmap).
 
-    Backed by upstream ``spineax.cudss.solver.analyze`` / ``solve``. ``__call__``
-    returns ``(x, aux)`` to match the fork's tuple-returning contract; ``aux`` is
-    the factorization token (``None`` was previously discarded at the call site).
+    Backed by ``feax_cudss.cudss.solver.analyze`` / ``solve``. ``__call__``
+    returns ``(x, aux)``; ``aux`` is the factorization token.
     """
 
     csr_offsets: Array = eqx.field(static=True)

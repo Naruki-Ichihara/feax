@@ -150,7 +150,7 @@ This is the pattern of an optimization loop: factorize once, reuse the factors o
 
 - The batch must keep its **order and `share`** while the factors are reused: factor `g` preconditions the `g`-th group of `share` consecutive cases. A different number of groups raises a `ValueError` (call `factorize` again); a re-ordered batch would pair groups with factors of other cases.
 - `factorize` and `factors=` need a preconditioner with token access, i.e. `fe.shared_factor()` (the default when cuDSS is available), on a linear lhs CG batch; otherwise they raise a `ValueError`.
-- spineax keeps `SPINEAX_FACTOR_CACHE` entries (default 8; the variable is read whenever a new entry is made). While factors are reused, set it to at least the number of groups, or an evicted group is re-factorized from its stored mean on every use (correct, but no reuse). Without `factors=`, each evaluation's entry stays resident until a later one evicts it (spineax cannot free one inside `jit`); on a large mesh set `SPINEAX_FACTOR_CACHE=1` before spineax is imported to keep exactly one.
+- feax-cudss keeps `FEAX_CUDSS_FACTOR_CACHE` entries (1 as `import feax` sets it, unless already set; the variable is read whenever a new entry is made). While factors are reused, set it to at least the number of groups, or an evicted group is re-factorized from its stored mean on every use (correct, but no reuse). Without `factors=`, each evaluation's entry stays resident until a later one evicts it (feax-cudss cannot free one inside `jit`).
 
 ### `return_info`
 

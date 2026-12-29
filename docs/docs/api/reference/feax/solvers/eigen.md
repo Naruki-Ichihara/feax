@@ -21,11 +21,11 @@ buckling factors ``λ`` and their mode shapes, with four forward backends:
   ``jax.pure_callback`` that accumulates in the XLA runtime across calls (memory leak in
   long loops); prefer ``&quot;sparse&quot;`` unless you specifically need the JAX path.
 * ``solver=&quot;cudss&quot;`` (:func:``6, opt-in, GPU) — the same shift-invert
-  with ``K`` factorized ONCE per call on the GPU by cuDSS (spineax
+  with ``K`` factorized ONCE per call on the GPU by cuDSS (feax-cudss
   factor-once/solve-many) and the Arnoldi loop as traced JAX (``K_g`` SpMV + cuDSS
   SOLVE per ``lax.scan`` step); only the tiny Hessenberg eig runs in a host callback.
-  No per-call closures; factors live in spineax&#x27;s fixed-capacity LRU (no accumulation
-  over optimization loops). Requires spineax + CUDA.
+  No per-call closures; factors live in feax-cudss&#x27;s fixed-capacity LRU (no accumulation
+  over optimization loops). Requires feax-cudss + CUDA.
 
 The differentiable driver :func:``3 wraps any backend with
 an analytical eigenvalue sensitivity, so ``λ`` is ``jax.grad``-able w.r.t. the assembled
@@ -54,7 +54,7 @@ Solve the generalized symmetric eigenproblem ``A x = λ B x`` (``B ≻ 0``).
 
 Parameters
 ----------
-- **A** (*(n, n) array*): Symmetric matrix (symmetrized internally for round-off).
+- **A** (*(n, n) array*): Symmetric matrix (symmetrised internally for round-off).
 - **B** (*(n, n) array*): Symmetric positive-definite matrix.
 
 
@@ -98,7 +98,7 @@ Parameters
 ----------
 - **free_dofs** (*int array*): Unconstrained DoFs (captured; the returned function differentiates only K, Kg).
 - **num_modes** (*int*): Number of buckling factors returned.
-- **solver** (*{`&quot;sparse&quot;, &quot;dense&quot;, &quot;matfree&quot;, &quot;cudss&quot;`}*): Forward eigensolver. ``&quot;sparse&quot;`` (default) forwards ``solver_kw`` to :func:``0 (SciPy ARPACK matrix-free shift-invert — low memory, leak-free; e.g. ``num_matvecs=40``); ``&quot;dense&quot;`` uses :func:`_dense_buckling` (exact, ``O(nf²)`` memory); ``&quot;matfree&quot;`` uses :func:`_matfree_buckling` (JAX matfree Arnoldi — equivalent, opt-in; leaks memory in long loops); ``&quot;cudss&quot;`` uses :func:``3 (GPU shift-invert: cuDSS factor-once/solve-many + traced device Arnoldi — requires spineax + CUDA; kwargs e.g. ``num_matvecs=40``, ``matrix_type=&quot;symmetric&quot;``).
+- **solver** (*{`&quot;sparse&quot;, &quot;dense&quot;, &quot;matfree&quot;, &quot;cudss&quot;`}*): Forward eigensolver. ``&quot;sparse&quot;`` (default) forwards ``solver_kw`` to :func:``0 (SciPy ARPACK matrix-free shift-invert — low memory, leak-free; e.g. ``num_matvecs=40``); ``&quot;dense&quot;`` uses :func:`_dense_buckling` (exact, ``O(nf²)`` memory); ``&quot;matfree&quot;`` uses :func:`_matfree_buckling` (JAX matfree Arnoldi — equivalent, opt-in; leaks memory in long loops); ``&quot;cudss&quot;`` uses :func:``3 (GPU shift-invert: cuDSS factor-once/solve-many + traced device Arnoldi — requires feax-cudss + CUDA; kwargs e.g. ``num_matvecs=40``, ``matrix_type=&quot;symmetric&quot;``).
 
 
 Returns

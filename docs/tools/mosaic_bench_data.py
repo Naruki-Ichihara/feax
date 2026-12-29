@@ -2,13 +2,14 @@
 
     python docs/tools/mosaic_bench_data.py RESULTS_DIR [-o docs/static/data/bench.json]
         [--problem structural-mesh] [--feax-version 1.1.0]
-        [--mg SPINEAX_OUT_DIR] [--topopt TOPOPT_LOG]
+        [--mg CUDSS_MG_OUT_DIR] [--topopt TOPOPT_LOG]
 
 Three sources, the last two optional:
 
-- RESULTS_DIR, a ``mosaic-results`` directory: feax against the other GPU codes (speed).
+- RESULTS_DIR, a ``mosaic-results`` directory: feax's solve and gradient times (speed);
+  the other codes of the run stay in the data for the benchmarks page.
 - ``--mg``: the multi-GPU cuDSS runs (``elasticity.json``, ``laplace_big.json`` of
-  ``spineax_mg_bench.py``): refactorisation time on 1 to 4 GPUs (scale).
+  ``cudss_mg_bench.py``): refactorisation time on 1 to 4 GPUs (scale).
 - ``--topopt``: the log of a ``ge_bracket_topopt.py`` run: grid size and time per iteration
   of its finest level (design).
 
@@ -82,24 +83,19 @@ def best(solvers, key, i, feax):
 
 
 def headline(solvers, sizes):
-    """Figures for the stat tiles, each read off the series the charts draw."""
+    """Figures for the stat tiles, each read off the series the charts draw: what FEAX
+    itself reaches on the benchmark GPU at the largest size (no ratios to other codes)."""
     out = []
     last = len(sizes) - 1
+    n = fmt_n(sizes[last]['dofs'])
     for key, what in (("solve", "forward solve"), ("grad", "gradient")):
         f = best(solvers, key, last, True)
         if f:
-            out.append(dict(value=fmt_t(f[0]), label=f"{what} at {fmt_n(sizes[last]['dofs'])} unknowns",
-                            note=f[1]))
-    # against the fastest other code at the largest size, only where feax is ahead there
-    f, o = best(solvers, "solve", last, True), best(solvers, "solve", last, False)
-    if f and o and o[0] > f[0]:
-        r = o[0] / f[0]
-        out.append(dict(value=f"{r:.1f}x", label=f"faster than {o[1].split(',')[0]} at "
-                        f"{fmt_n(sizes[last]['dofs'])} unknowns", note=f"forward solve, {f[1]}"))
-    fg, og = best(solvers, "grad", last, True), best(solvers, "grad", last, False)
-    if fg and og and og[0] > fg[0]:
-        out.append(dict(value=f"{og[0] / fg[0]:.1f}x", label=f"faster gradient than {og[1].split(',')[0]}",
-                        note=f"at {fmt_n(sizes[last]['dofs'])} unknowns, {fg[1]}"))
+            out.append(dict(value=fmt_t(f[0]), label=f"{what} at {n} unknowns", note=f[1]))
+    direct = next((s for s in solvers if s["name"] == "feax"), None)
+    if direct and direct["solve"][last] is not None:
+        out.append(dict(value=fmt_t(direct["solve"][last]), label=f"exact direct solve at {n} unknowns",
+                        note="sparse direct, cuDSS"))
     return out
 
 

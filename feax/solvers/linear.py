@@ -415,7 +415,7 @@ def create_linear_solver(
     # matrix (a non-symmetric operator, or symmetric_elimination=False, which breaks
     # symmetry and is auto-detected as GENERAL) falls back to the normal
     # two-factorization adjoint. The factorization token threads through the
-    # custom_vjp residuals (see spineax.cudss.factor_solve).
+    # custom_vjp residuals (see feax.solvers._cudss_compat).
     _reuse_factor = False
     if (_fwd_direct and _adj_direct
             and getattr(solver_options, "solver", None) == "cudss"
