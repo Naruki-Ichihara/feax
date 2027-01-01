@@ -68,7 +68,7 @@ docker run --rm -it --gpus all -v "$PWD":/work ghcr.io/naruki-ichihara/feax:cuda
 | `cuda13` | NVIDIA GPUs (CUDA 13 driver) | cuDSS direct solver, AMG |
 | `cuda13-full` | as `cuda13` | plus meshing, I/O and the `gene` toolkits |
 
-Every tag is also pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.0-cuda13`.
+Every tag is also pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.1-cuda13`.
 The [install guide](https://naruki-ichihara.github.io/feax/getting-started/installation)
 covers extras, solvers and the images in full.
 
@@ -242,8 +242,8 @@ If you use FEAX, please cite the software (GitHub: *Cite this repository*, from
 @software{ichiharaFeax,
   title   = {FEAX: Finite Element Analysis with JAX},
   author  = {Ichihara, Naruki},
-  version = {1.2.0},
-  year    = {2026},
+  version = {1.2.1},
+  year    = {2027},
   doi     = {10.5281/zenodo.25477766},
   url     = {https://github.com/Naruki-Ichihara/feax},
   license = {GPL-3.0-or-later}

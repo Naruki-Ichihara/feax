@@ -149,7 +149,7 @@ Prebuilt images are published on the GitHub Container Registry as
 | `cuda13` | CUDA 13 | cuDSS (feax-cudss), AMG | |
 | `cuda13-full` | CUDA 13 | as `cuda13` | as `cpu-full` |
 
-Each tag also exists pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.0-cuda13`.
+Each tag also exists pinned to a release, e.g. `ghcr.io/naruki-ichihara/feax:1.2.1-cuda13`.
 The images are built from `docker/Dockerfile` on `python:3.12-slim`. Every CUDA
 library comes from pip wheels, so the host needs only the NVIDIA driver and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
@@ -251,7 +251,7 @@ print(f"cuDSS bindings: {importlib.util.find_spec('feax_cudss') is not None}")
 Expected output (versions will differ):
 ```
 JAX version: 0.11.x
-FEAX version: 1.2.0
+FEAX version: 1.2.1
 JAX devices: [CpuDevice(id=0)] or [CudaDevice(id=0)]
 JAX 64-bit enabled: True
 cuDSS bindings: True   (False without the cuda13 extra)
