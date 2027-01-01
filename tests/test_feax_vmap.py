@@ -230,3 +230,22 @@ def test_linear_system_batch_multi_rhs():
             gj = jax.jit(jax.grad(lambda A_: jnp.sum(bs.solve(fe.TracedParams(volume_vars=(A_,)))[0] ** 3)))(a)
             assert _rel(gj, g_ref) < 1e-7
     assert bs.operator_signature(tp).shape == (N, n)
+
+
+@pytest.mark.skipif(not fe.solvers.options.has_cudss(), reason="needs cuDSS")
+@pytest.mark.parametrize("scaling", [False, True])
+def test_lhs_shared_factor_float32(s, scaling):
+    """shared_factor(precision="float32"): an fp32 factor of the mean operator,
+    fp64 CG around it -- same solution and gradient as the fp64 references."""
+    opts = fe.KrylovSolverOptions(solver="cg", tol=1e-11, atol=1e-13, maxiter=500)
+    pc = fe.shared_factor(scaling=scaling, precision="float32")
+    assert pc.precision == "float32"
+    batched = fe.vmap(s["solver"], in_axes=0, preconditioner=pc, return_info=True, options=opts)
+    tp = fe.TracedParams(volume_vars=(s["E"],), surface_vars=[(s["loads"],)])
+    U, info = batched(tp, s["u0"], s["ts"])
+    assert _rel(U.dofs, s["ref_lhs"]) < 1e-7 and bool(info.converged.all())
+    g = jax.grad(lambda tp: jnp.sum(batched(tp, s["u0"], s["ts"])[0].dofs ** 2))(tp)
+    for i in range(s["N"]):
+        assert _rel(g.volume_vars[0][i], s["g_ref"][i].volume_vars[0]) < 1e-6
+    with pytest.raises(ValueError):
+        fe.shared_factor(precision="float16")

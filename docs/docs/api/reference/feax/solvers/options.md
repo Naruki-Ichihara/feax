@@ -216,6 +216,9 @@ Parameters
 - **matrix_view** (*CUDSSMatrixView or str or int, default FULL*): Which portion of the matrix is provided: - FULL: All entries provided - UPPER: Upper triangular portion only - LOWER: Lower triangular portion only
 - **device_id** (*int, default 0*): CUDA device ID to use. With ``devices``, the device that holds the matrix and the right-hand sides; it must be one of ``devices`` (the first of them is taken when it is not).
 - **devices** (*tuple of int, optional*): GPU ordinals for cuDSS multi-GPU (MG) mode, e.g. ``(0, 1, 2, 3)``: one process factorizes and solves the system across these GPUs, so a mesh whose factors do not fit on one GPU still solves directly, on any mesh feax assembles (unstructured TET/HEX included). The adjoint reuses the same path, so ``jax.grad`` through the solve runs across the GPUs too. ``None`` (default) is the ordinary single-GPU path; a one-device tuple runs MG mode on that one GPU (feax-cudss includes MG mode); MG phases are synchronous, and cuDSS&#x27;s &quot;btf_colamd&quot; / &quot;colamd&quot; reorderings are unavailable there.
+- **factor_precision** (*{`&quot;float64&quot;, &quot;float32&quot;`}, default &quot;float64&quot;*): Precision of the cuDSS factorization. ``&quot;float32&quot;`` factorizes an fp32 copy of the (fp64) matrix and refines every solve in fp64, ``x += M(b - A x)`` with ``M`` the fp32 solve, until the relative residual is below ``refine_tol``: the solution keeps fp64 accuracy while the factors take half the memory, and the factorization runs at fp32 speed (on a GPU with few fp64 units, such as the GB10, several times faster). Each correction costs one fp32 triangular solve and one fp64 SpMV; a well-conditioned elasticity matrix needs 3 to 5. A matrix whose condition number approaches 1/eps_fp32 (about 1e7) refines slowly or not at all: feax then logs a warning, and ``&quot;float64&quot;`` is the choice for it.
+- **refine_tol** (*float, default 1e-10*): Relative residual ``|b - A x| / |b|`` the fp64 refinement stops at (``factor_precision=&quot;float32&quot;`` only).
+- **refine_maxiter** (*int, default 30*): Most refinement corrections per solve (``factor_precision=&quot;float32&quot;`` only).
 
 
 Examples
@@ -232,6 +235,9 @@ Examples
 >>>
 >>> # Using integers (backward compatible)
 >>> opts = CUDSSOptions(matrix_type=3, matrix_view=0)
+>>>
+>>> # fp32 factorization, fp64 accuracy by refinement
+>>> opts = CUDSSOptions(factor_precision=&quot;float32&quot;)
 ```
 
 Notes
@@ -254,6 +260,15 @@ def __post_init__()
 ```
 
 Validate and convert matrix_type and matrix_view to enums if needed.
+
+#### factor\_kwargs
+
+```python
+@property
+def factor_kwargs() -> dict
+```
+
+Precision keywords of :func:`feax.solvers._cudss_compat.factorize`.
 
 #### mtype\_id
 

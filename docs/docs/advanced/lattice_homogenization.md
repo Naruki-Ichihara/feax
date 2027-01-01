@@ -169,7 +169,7 @@ to a per-cell array.
 
 Use `flat.solver.create_homogenization_solver()` to compute $\mathbf{C}_{\text{hom}}$:
 
-The solver below is matrix-free CG, the default. With `DirectSolverOptions()` (cuDSS) the solver instead factorizes the regularized $\mathbf{P}^T\mathbf{K}\mathbf{P}$ once and reuses it for every strain case and the adjoints; it falls back to Krylov if cuDSS is unavailable. `fe.vmap` batches a homogenization solver over designs (see [Batched Solves](batched_solves.md)).
+The solver below is matrix-free CG, the default. With `DirectSolverOptions()` (cuDSS) the solver instead factorizes the regularized $\mathbf{P}^T\mathbf{K}\mathbf{P}$ once and reuses it for every strain case and the adjoints; it falls back to Krylov if cuDSS is unavailable. `DirectSolverOptions(cudss_options=fe.CUDSSOptions(factor_precision="float32"))` makes that one factorization fp32 and refines every solve in fp64 (see [Single-precision factorization](../getting-started/solver.md#single-precision-factorization-factor_precision)). `fe.vmap` batches a homogenization solver over designs (see [Batched Solves](batched_solves.md)).
 
 ```python
 solver_options = fe.KrylovSolverOptions(

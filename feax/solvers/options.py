@@ -314,6 +314,24 @@ class CUDSSOptions:
         runs MG mode on that one GPU (feax-cudss includes MG mode);
         MG phases are synchronous, and cuDSS's "btf_colamd" / "colamd"
         reorderings are unavailable there.
+    factor_precision : {"float64", "float32"}, default "float64"
+        Precision of the cuDSS factorization. ``"float32"`` factorizes an fp32
+        copy of the (fp64) matrix and refines every solve in fp64,
+        ``x += M(b - A x)`` with ``M`` the fp32 solve, until the relative
+        residual is below ``refine_tol``: the solution keeps fp64 accuracy
+        while the factors take half the memory, and the factorization runs at
+        fp32 speed (on a GPU with few fp64 units, such as the GB10, several
+        times faster). Each correction costs one fp32 triangular solve and one
+        fp64 SpMV; a well-conditioned elasticity matrix needs 3 to 5. A matrix
+        whose condition number approaches 1/eps_fp32 (about 1e7) refines
+        slowly or not at all: feax then logs a warning, and ``"float64"`` is
+        the choice for it.
+    refine_tol : float, default 1e-10
+        Relative residual ``|b - A x| / |b|`` the fp64 refinement stops at
+        (``factor_precision="float32"`` only).
+    refine_maxiter : int, default 30
+        Most refinement corrections per solve (``factor_precision="float32"``
+        only).
 
     Examples
     --------
@@ -328,6 +346,9 @@ class CUDSSOptions:
     >>>
     >>> # Using integers (backward compatible)
     >>> opts = CUDSSOptions(matrix_type=3, matrix_view=0)
+    >>>
+    >>> # fp32 factorization, fp64 accuracy by refinement
+    >>> opts = CUDSSOptions(factor_precision="float32")
 
     Notes
     -----
@@ -347,9 +368,21 @@ class CUDSSOptions:
     matrix_view: Union[CUDSSMatrixView, str, int] = CUDSSMatrixView.FULL
     device_id: int = 0
     devices: Optional[Tuple[int, ...]] = None
+    factor_precision: str = "float64"
+    refine_tol: float = 1e-10
+    refine_maxiter: int = 30
 
     def __post_init__(self):
         """Validate and convert matrix_type and matrix_view to enums if needed."""
+        if self.factor_precision not in ("float64", "float32"):
+            raise ValueError(
+                "CUDSSOptions.factor_precision must be 'float64' or 'float32', "
+                f"got {self.factor_precision!r}")
+        if not self.refine_tol > 0:
+            raise ValueError(f"CUDSSOptions.refine_tol must be > 0, got {self.refine_tol}")
+        if int(self.refine_maxiter) < 0:
+            raise ValueError(
+                f"CUDSSOptions.refine_maxiter must be >= 0, got {self.refine_maxiter}")
         if self.devices is not None:
             devs = tuple(int(d) for d in self.devices)
             if not devs:
@@ -409,6 +442,12 @@ class CUDSSOptions:
                     f"Using matrix_view={self.matrix_view.name} with matrix_type={self.matrix_type.name}. "
                     "For best performance, use matrix_type=SYMMETRIC or SPD with triangular storage."
                 )
+
+    @property
+    def factor_kwargs(self) -> dict:
+        """Precision keywords of :func:`feax.solvers._cudss_compat.factorize`."""
+        return dict(precision=self.factor_precision, refine_tol=float(self.refine_tol),
+                    refine_maxiter=int(self.refine_maxiter))
 
     @property
     def mtype_id(self) -> int:
@@ -743,12 +782,10 @@ def resolve_direct_solver(
         }
         cudss_mview = mv_to_cudss.get(matrix_view, options.cudss_options.matrix_view)
 
-        cudss_opts = CUDSSOptions(
-            matrix_type=cudss_mtype,
-            matrix_view=cudss_mview,
-            device_id=options.cudss_options.device_id,
-            devices=options.cudss_options.devices,
-        )
+        # replace(): every other field (device, devices, factor precision, ...)
+        # carries over from the caller's options
+        cudss_opts = replace(options.cudss_options, matrix_type=cudss_mtype,
+                             matrix_view=cudss_mview)
         resolved = replace(
             options,
             solver="cudss",

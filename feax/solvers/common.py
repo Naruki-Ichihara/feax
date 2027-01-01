@@ -190,6 +190,7 @@ def create_direct_solve_fn(
                         mtype_id=options.cudss_options.mtype_id,
                         mview_id=options.cudss_options.mview_id,
                         devices=getattr(options.cudss_options, "devices", None),
+                        **_cudss_factor_kwargs(options.cudss_options),
                     )
             csr_values = csr_data[:_actual_nnz]
             x, _ = cudss_solver(b, csr_values)
@@ -236,6 +237,13 @@ def create_direct_factorizer(options: DirectSolverOptions):
     return factor
 
 
+def _cudss_factor_kwargs(co):
+    """Precision keywords of ``factorize`` from a ``CUDSSOptions`` (older option
+    objects without them: fp64)."""
+    fk = getattr(co, "factor_kwargs", None)
+    return dict(fk) if fk is not None else {}
+
+
 def _cudss_factor_token(A, state, co):
     """Factorize ``A`` with cuDSS, re-factorizing the entry held in ``state``
     when the pattern size is unchanged; returns the (pytree) factor token."""
@@ -251,7 +259,7 @@ def _cudss_factor_token(A, state, co):
     if token is None:
         token = factorize(values, indptr.astype(np.int32), indices[:nnz].astype(np.int32),
                           device_id=co.device_id, mtype_id=co.mtype_id, mview_id=co.mview_id,
-                          devices=getattr(co, "devices", None))
+                          devices=getattr(co, "devices", None), **_cudss_factor_kwargs(co))
     else:
         token = refactorize(token, values)
     state["token"], state["key"] = token, key
@@ -260,6 +268,16 @@ def _cudss_factor_token(A, state, co):
 
 def _token_solve(token, b):
     from feax.solvers._cudss_compat import solve_with
+    return solve_with(token, b)
+
+
+def _token_precondition(token, b):
+    """``M b`` of a factor token used as a preconditioner: a float32 factor
+    (:class:`MixedToken`) is applied once, without fp64 refinement — the Krylov
+    solve around it corrects the rounding."""
+    from feax.solvers._cudss_compat import MixedToken, solve_with
+    if isinstance(token, MixedToken):
+        return solve_with(token.inner, b.astype(np.float32)).astype(b.dtype)
     return solve_with(token, b)
 
 
@@ -278,7 +296,9 @@ def create_direct_preconditioner(options: DirectSolverOptions):
     tangent, the tangent of an earlier iterate), runs as one compiled loop,
     and a new factorization does not recompile it. ``factor`` itself runs
     eagerly; as in :func:`create_direct_factorizer`, cuDSS keeps one entry
-    and re-factorizes it while the pattern size is unchanged.
+    and re-factorizes it while the pattern size is unchanged. With
+    ``CUDSSOptions(factor_precision="float32")`` the factorization is fp32 and
+    ``M`` applies it once, without the fp64 refinement of the direct solve.
 
     Examples
     --------
@@ -299,7 +319,8 @@ def create_direct_preconditioner(options: DirectSolverOptions):
         return lambda A: jax.tree_util.Partial(apply, A)     # one apply: one jit cache key
     state = {"token": None, "key": None}
     co = options.cudss_options
-    return lambda A: jax.tree_util.Partial(_token_solve, _cudss_factor_token(A, state, co))
+    return lambda A: jax.tree_util.Partial(_token_precondition,
+                                           _cudss_factor_token(A, state, co))
 
 
 def create_iterative_solve_fn(options: KrylovSolverOptions, preconditioner=None):

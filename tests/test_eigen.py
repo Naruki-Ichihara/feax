@@ -187,3 +187,12 @@ def test_cudss_no_positive_mode_raises():
 def test_unknown_solver_rejected():
     with pytest.raises(ValueError, match="unknown buckling solver"):
         create_linear_buckling_solver(onp.arange(4), solver="nope")
+
+
+@pytest.mark.cuda
+@requires_cudss
+def test_cudss_float32_factor_matches_dense():
+    # K factorized in fp32, every shift-invert solve refined in fp64
+    _, _, _, _, lam_d, _ = _run("dense")
+    *_, lam_c, _ = _run("cudss", num_matvecs=60, factor_precision="float32")
+    assert onp.allclose(lam_c, lam_d, rtol=1e-6)

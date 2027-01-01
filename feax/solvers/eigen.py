@@ -369,7 +369,9 @@ def _sparse_buckling(K, Kg, free_dofs, num_modes: int = 6, num_matvecs: int = 30
 
 def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
                      seed: int = 0, conv_tol: float = 1e-2, verbose: bool = False,
-                     device_id: int = 0, matrix_type: str = "spd"):
+                     device_id: int = 0, matrix_type: str = "spd",
+                     factor_precision: str = "float64", refine_tol: float = 1e-10,
+                     refine_maxiter: int = 30):
     """Build the ``solver="cudss"`` buckling function: GPU shift-invert Arnoldi.
 
     Same recast as :func:`_sparse_buckling` — ``T = -K⁻¹ K_g``, largest-magnitude
@@ -399,7 +401,10 @@ def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
 
     Extra kwargs: ``device_id`` (CUDA device) and ``matrix_type``
     (``"spd"`` Cholesky, default, or ``"symmetric"`` LDLᵀ — more robust when a
-    SIMP void floor leaves ``K`` near-indefinite).
+    SIMP void floor leaves ``K`` near-indefinite), and ``factor_precision``
+    (``"float64"``, default, or ``"float32"``: ``K`` factorized in fp32, every
+    shift-invert solve refined in fp64 to ``refine_tol`` within
+    ``refine_maxiter`` corrections, as ``CUDSSOptions(factor_precision=...)``).
     """
     try:
         from feax.solvers._cudss_compat import factorize, solve_with
@@ -503,7 +508,9 @@ def _create_cudss_bf(free_dofs, num_modes: int = 3, num_matvecs: int = 30,
         Kg_red = CSRMatrix(Kg.data[_s["slotG"]], _s["ipG"], _s["ixG"], (nf, nf))
         Kf_red = CSRMatrix(kf, _s["ipK"], _s["ixK"], (nf, nf))
         token = factorize(kf, _s["ipK"], _s["ixK"], device_id=device_id,
-                          mtype_id=mtype_ids[matrix_type], mview_id=0)
+                          mtype_id=mtype_ids[matrix_type], mview_id=0,
+                          precision=factor_precision, refine_tol=refine_tol,
+                          refine_maxiter=refine_maxiter)
 
         def T_apply(v):                              # T v = -K⁻¹ (K_g v), on device
             return -solve_with(token, Kg_red @ v, device_id=device_id)

@@ -290,7 +290,8 @@ def jacobi(shift: float = 1e-12) -> Callable:
 _CUDSS_MTYPE = {"general": 0, "symmetric": 1, "spd": 3}
 
 
-def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool = False) -> Callable:
+def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool = False,
+                  precision: str = "float64") -> Callable:
     """One factorization shared by a batch: ``M = K_avg⁻¹`` with
     ``K_avg = mean_i K_i``.
 
@@ -331,12 +332,30 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
         magnitude in places (lattice struts vs void, SIMP designs that have
         separated): a batch of BCC lattices went from up to 2086 CG iterations
         to 68. Default ``False`` (the plain mean preconditioner).
+    precision : {"float64", "float32"}
+        Precision of the shared factorization. ``"float32"`` factorizes an fp32
+        copy of the mean matrix (half the memory; several times faster on GPUs
+        with few fp64 units) and applies it to fp32 copies of the residuals; the
+        CG itself stays fp64, so only the iteration count can change. No
+        refinement: the CG corrects the preconditioner's rounding.
 
     Requires cuDSS (``feax-cudss``).
     """
     if matrix_type not in _CUDSS_MTYPE:
         raise ValueError(f"matrix_type must be one of {tuple(_CUDSS_MTYPE)}, got {matrix_type!r}.")
+    if precision not in ("float64", "float32"):
+        raise ValueError(f"precision must be 'float64' or 'float32', got {precision!r}.")
     mtype_id = _CUDSS_MTYPE[matrix_type]
+    low = precision == "float32"
+
+    def _cast(values):
+        return values.astype(jnp.float32) if low else values
+
+    def _solver(token, solve_with):
+        if not low:
+            return lambda r: solve_with(token, r, device_id=device_id)
+        return lambda r: solve_with(token, r.astype(jnp.float32),
+                                    device_id=device_id).astype(r.dtype)
 
     def preconditioner(op: LinearOperator):
         try:
@@ -348,9 +367,9 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
         values = op.values
         if values.ndim == 2:
             values = jnp.mean(values, axis=0)
-        token = factorize(values, op.indptr, op.indices,
+        token = factorize(_cast(values), op.indptr, op.indices,
                           device_id=device_id, mtype_id=mtype_id, mview_id=0)
-        solve_one = lambda r: solve_with(token, r, device_id=device_id)
+        solve_one = _solver(token, solve_with)
         if op.batched:
             M = jax.vmap(solve_one)
             if scaling:
@@ -373,18 +392,19 @@ def shared_factor(matrix_type: str = "spd", *, device_id: int = 0, scaling: bool
         except ImportError as e:  # pragma: no cover - optional dependency
             raise ImportError("shared_factor() needs cuDSS (pip install feax-cudss).") from e
         if token is None:
-            return factorize(values, indptr, indices,
+            return factorize(_cast(values), indptr, indices,
                              device_id=device_id, mtype_id=mtype_id, mview_id=0)
-        return refactorize(token, values)
+        return refactorize(token, _cast(values))
 
     def apply(token):
         from ._cudss_compat import solve_with
-        return jax.vmap(lambda r: solve_with(token, r, device_id=device_id))
+        return jax.vmap(_solver(token, solve_with))
 
     preconditioner.__name__ = "shared_factor"
     preconditioner.factor = factor
     preconditioner.apply = apply
     preconditioner.scaling = bool(scaling)
+    preconditioner.precision = precision
     return preconditioner
 
 

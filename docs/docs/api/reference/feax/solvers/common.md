@@ -72,7 +72,9 @@ preconditioned by the factorization of a nearby matrix (an element-wise
 tangent, the tangent of an earlier iterate), runs as one compiled loop,
 and a new factorization does not recompile it. ``factor`` itself runs
 eagerly; as in :func:``3, cuDSS keeps one entry
-and re-factorizes it while the pattern size is unchanged.
+and re-factorizes it while the pattern size is unchanged. With
+``CUDSSOptions(factor_precision=&quot;float32&quot;)`` the factorization is fp32 and
+``M`` applies it once, without the fp64 refinement of the direct solve.
 
 Examples
 --------

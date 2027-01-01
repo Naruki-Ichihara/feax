@@ -366,6 +366,10 @@ def test_cudss_coarse_level_with_padding():
     u_k = onp.asarray(cmg.create_solver(lv, b, solver_options=_KRYLOV,
                                         return_solution=False)(rho))
     assert onp.allclose(u_d, u_k, rtol=1e-7, atol=1e-9 * onp.abs(u_k).max())
+    # the coarse cuDSS factor in fp32 (refined in fp64): the same solution
+    f32 = fe.DirectSolverOptions(cudss_options=fe.CUDSSOptions(factor_precision="float32"))
+    u_f = onp.asarray(cmg.create_solver(lv, b, solver_options=f32, return_solution=False)(rho))
+    assert onp.allclose(u_f, u_k, rtol=1e-7, atol=1e-9 * onp.abs(u_k).max())
 
 
 # ---------------------------------------------------------------------------

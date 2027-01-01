@@ -425,6 +425,7 @@ def create_linear_solver(
         _mview_id = int(getattr(_cudss.matrix_view, "value", _cudss.matrix_view))
         _dev_id = int(getattr(_cudss, "device_id", 0) or 0)
         _devices = getattr(_cudss, "devices", None)
+        _factor_kw = dict(getattr(_cudss, "factor_kwargs", None) or {})
         _reuse_factor = _mtype_id in (1, 3)   # SYMMETRIC or SPD => J = Jᵀ
 
     if _reuse_factor:
@@ -435,7 +436,7 @@ def create_linear_solver(
             op = J_bc_csr_parametric(initial_guess, traced_params, effective_bc, ts)
             token = _factorize(op.data, op.indptr, op.indices,
                                device_id=_dev_id, mtype_id=_mtype_id, mview_id=_mview_id,
-                               devices=_devices)
+                               devices=_devices, **_factor_kw)
             delta_sol = _solve_with(token, -res, device_id=_dev_id)
             return initial_guess + delta_sol, token
 

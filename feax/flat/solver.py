@@ -320,16 +320,19 @@ def _create_direct_homogenization_solve(problem, bc, P, mesh, dim,
     indptr, indices, rows_np = rs.indptr, rs.indices, rs.rows
 
     _mtype, _mview = 1, 0                         # cuDSS SYMMETRIC, FULL storage
+    # factor precision (CUDSSOptions(factor_precision=...)); fp64 by default
+    _fkw = dict(getattr(getattr(solver_options, "cudss_options", None), "factor_kwargs",
+                        None) or {})
 
     # custom_vjp linear solve: factor ONCE, solve every RHS, and reuse the same
     # factorization for the adjoint (PᵀKP is symmetric ⇒ Kᵀ = K).
     @jax.custom_vjp
     def _solve_many(data, rhs_batch):
-        token = factorize(data, indptr, indices, mtype_id=_mtype, mview_id=_mview)
+        token = factorize(data, indptr, indices, mtype_id=_mtype, mview_id=_mview, **_fkw)
         return jax.vmap(lambda b: solve_with(token, b))(rhs_batch)
 
     def _solve_fwd(data, rhs_batch):
-        token = factorize(data, indptr, indices, mtype_id=_mtype, mview_id=_mview)
+        token = factorize(data, indptr, indices, mtype_id=_mtype, mview_id=_mview, **_fkw)
         x = jax.vmap(lambda b: solve_with(token, b))(rhs_batch)
         return x, (token, x)
 

@@ -130,7 +130,8 @@ regularizes near-zero diagonal entries.
 def shared_factor(matrix_type: str = "spd",
                   *,
                   device_id: int = 0,
-                  scaling: bool = False) -> Callable
+                  scaling: bool = False,
+                  precision: str = "float64") -> Callable
 ```
 
 One factorization shared by a batch: ``M = K_avg⁻¹`` with
@@ -163,6 +164,7 @@ Parameters
 - **matrix_type** (*{`&quot;spd&quot;, &quot;symmetric&quot;, &quot;general&quot;`}*): cuDSS factorization of the mean matrix (an SPD elasticity / diffusion operator after symmetric Dirichlet elimination is ``&quot;spd&quot;``).
 - **device_id** (*int*): CUDA device of the factorization.
 - **scaling** (*bool*): Apply the shared factorization with a per-case symmetric diagonal scaling, ``M_i = S_i K̄⁻¹ S_i`` with ``S_i = sqrt(diag K̄ / diag K_i)``. One diagonal product per application; it keeps the shared preconditioner effective when the cases&#x27; stiffness differs by orders of magnitude in places (lattice struts vs void, SIMP designs that have separated): a batch of BCC lattices went from up to 2086 CG iterations to 68. Default ``False`` (the plain mean preconditioner).
+- **precision** (*{`&quot;float64&quot;, &quot;float32&quot;`}*): Precision of the shared factorization. ``&quot;float32&quot;`` factorizes an fp32 copy of the mean matrix (half the memory; several times faster on GPUs with few fp64 units) and applies it to fp32 copies of the residuals; the CG itself stays fp64, so only the iteration count can change. No refinement: the CG corrects the preconditioner&#x27;s rounding.
 
 
 ## AMGOptions Objects

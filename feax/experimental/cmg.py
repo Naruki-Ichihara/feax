@@ -657,7 +657,9 @@ class NarrowBandCMG:
         if _factorize is None:
             raise ImportError("cuDSS coarse solve needs feax-cudss; pass a "
                               "KrylovSolverOptions for the matrix-free coarse solve")
-        return dict(cudss=True, name="cudss", tol=0.0, maxit=0)
+        fkw = dict(getattr(getattr(solver_options, "cudss_options", None), "factor_kwargs",
+                           None) or {})             # CUDSSOptions(factor_precision=...)
+        return dict(cudss=True, name="cudss", tol=0.0, maxit=0, factor_kw=fkw)
 
     # --- band structure ------------------------------------------------------
     def _free_dofs(self, geo):
@@ -1004,7 +1006,8 @@ class NarrowBandCMG:
             data = jnp.zeros(cpat["nnz"]).at[cpat["ent_slot"]].add(
                 Ke[cpat["ent_e"], cpat["ent_a"], cpat["ent_b"]])
             data = data.at[cpat["fix_slot"]].add(1.0)
-            return _factorize(data, cpat["indptr"], cpat["indices"], mtype_id=3, mview_id=0)
+            return _factorize(data, cpat["indptr"], cpat["indices"], mtype_id=3, mview_id=0,
+                              **coarse.get("factor_kw", {}))
 
         DOF0 = S[0]["free"].shape[0]
         b_default = None if b is None else jnp.asarray(b)

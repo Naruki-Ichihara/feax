@@ -120,10 +120,11 @@ bf = fe.create_linear_buckling_solver(
     num_matvecs=60,          # Arnoldi subspace size (min nf, max(num_matvecs, 2*num_modes+10))
     matrix_type="spd",       # "spd" (Cholesky, default) or "symmetric" (LDLᵀ)
     device_id=0,             # CUDA device
+    factor_precision="float64",  # or "float32": fp32 factor, each solve refined in fp64
 )
 ```
 
-Use `matrix_type="symmetric"` when a SIMP void floor leaves $\mathbf{K}$ near-indefinite. Requires feax-cudss + CUDA; a clear `ImportError` is raised otherwise.
+Use `matrix_type="symmetric"` when a SIMP void floor leaves $\mathbf{K}$ near-indefinite. `factor_precision="float32"` factorizes $\mathbf{K}$ in fp32 and refines every shift-invert solve in fp64 (`refine_tol`, `refine_maxiter`), as described in [Single-precision factorization](../getting-started/solver.md#single-precision-factorization-factor_precision). Requires feax-cudss + CUDA; a clear `ImportError` is raised otherwise.
 
 **Measured performance** — a 125k-DoF pencil, 4 modes, `num_matvecs=60`, on a GB10:
 

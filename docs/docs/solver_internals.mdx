@@ -49,6 +49,15 @@ refactorization** — this is what `reuse_factorization=True` exploits for gradi
 `vmap`-over-RHS (factor once, multi-RHS solve). Factors live in a process-global LRU cache
 (`FEAX_CUDSS_FACTOR_CACHE`).
 
+**Lower-precision factors.** With `CUDSSOptions(factor_precision="float32")` phase ② runs
+on an fp32 copy of the values, and `solve_with` wraps phase ③ in fp64 iterative
+refinement: $x \leftarrow x + M(b - Ax)$, with $M$ the fp32 triangular solves and $Ax$ an
+fp64 SpMV, until $\lVert b - Ax\rVert \le$ `refine_tol` $\lVert b\rVert$. The token is then
+a `MixedToken` (the fp32 token plus the fp64 values). The refinement sits inside
+`jax.lax.custom_linear_solve` with the fp64 matvec, so derivatives with respect to the
+values and the right-hand side are those of the fp64 system. See
+[Single-precision factorization](getting-started/solver.md#single-precision-factorization-factor_precision).
+
 **Takeaway.** Exact to round-off. Setup = symbolic analysis only; every solve re-runs the
 numeric factorization (3D fill makes it super-linear in DOF). Fastest when memory permits
 and the matrix is solved once, or against many right-hand sides.

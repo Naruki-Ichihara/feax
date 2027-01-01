@@ -98,3 +98,25 @@ def test_direct_preconditioner_inside_jit():
         ref = sp.linalg.spsolve(A.tocsc(), onp.asarray(b))
         assert onp.allclose(onp.asarray(x), ref, atol=1e-9 * abs(ref).max())
     assert len(traces) == 1
+
+
+@pytest.mark.skipif(not fe.solvers.options.has_cudss(), reason="needs cuDSS")
+def test_direct_preconditioner_float32_factor():
+    """CUDSSOptions(factor_precision="float32"): M is the fp32 factorization,
+    applied once (no refinement); GMRES in fp64 still converges to the solution."""
+    from feax.solvers._cudss_compat import MixedToken
+    opts = resolve_direct_solver(
+        fe.DirectSolverOptions(cudss_options=fe.CUDSSOptions(factor_precision="float32")),
+        MatrixProperty.SYMMETRIC, MatrixView.FULL)
+    assert opts.cudss_options.factor_precision == "float32"
+    factor = fe.create_direct_preconditioner(opts)
+    A = _matrix(0)
+    K = CSRMatrix(jnp.asarray(A.data), jnp.asarray(A.indptr, dtype=jnp.int32),
+                  jnp.asarray(A.indices, dtype=jnp.int32), A.shape)
+    M = factor(K)
+    assert isinstance(M.args[0], MixedToken)
+    b = jnp.asarray(onp.random.default_rng(0).standard_normal(60))
+    x, _ = jax.jit(lambda M, b: jax.scipy.sparse.linalg.gmres(
+        lambda v: K @ v, b, M=M, tol=1e-12, atol=0.0, restart=10, maxiter=3))(M, b)
+    ref = sp.linalg.spsolve(A.tocsc(), onp.asarray(b))
+    assert onp.allclose(onp.asarray(x), ref, atol=1e-9 * abs(ref).max())

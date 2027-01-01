@@ -96,6 +96,47 @@ A reused factorization (LU/Cholesky fill-in, plus device copies of the matrix) i
 
 Leave it **off** (the default) for: single forward solves with no gradient (nothing to reuse), non-symmetric or uncertain-symmetry operators, memory-tight large problems, and pipelines that interleave many distinct factorizations (a token whose factorization has been evicted from the cache is factorized again at solve time, which costs a full factorization). Turn it **on** when the operator is genuinely symmetric/SPD, you take gradients or `vmap` over many load cases, and the factors fit in memory.
 
+#### Single-precision factorization (`factor_precision`)
+
+`CUDSSOptions(factor_precision="float32")` (cuDSS only, **off by default**) factorizes an fp32 copy of the fp64 matrix and refines every solve in fp64 until the relative residual is below `refine_tol`:
+
+```text
+x = M b,   then   x ← x + M (b − A x)   until   ‖b − A x‖ ≤ refine_tol ‖b‖
+M: the fp32 cuDSS solve      A x: an fp64 SpMV
+```
+
+The solution keeps fp64 accuracy. The factors take half the memory, and the factorization runs at fp32 speed. Only the factorization changes: the matrix, the right-hand side, the solution and the gradients stay fp64.
+
+```python
+solver = fe.create_solver(problem, bc,
+    solver_options=fe.DirectSolverOptions(
+        cudss_options=fe.CUDSSOptions(factor_precision="float32")),
+    linear=True, traced_params=traced_params)
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `factor_precision` | `"float64"` | `"float32"`: fp32 factorization, fp64 refinement |
+| `refine_tol` | `1e-10` | Relative residual at which the refinement stops |
+| `refine_maxiter` | `30` | Most refinement corrections per solve |
+
+It works everywhere the direct solver takes `CUDSSOptions`: `create_solver` (linear and Newton), `reuse_factorization=True` (the fp32 factors serve the forward and the adjoint), `jax.grad`, `jax.vmap`, multi-GPU `devices=`, and `create_homogenization_solver` and the `NarrowBandCMG` coarsest level when given `DirectSolverOptions`. Two other cuDSS users take the same choice as a keyword: `create_linear_buckling_solver(..., solver="cudss", factor_precision="float32")`, and `fe.shared_factor(precision="float32")` for batched solves (applied without refinement there, since the CG around it corrects the rounding; see [Batched Solves](../advanced/batched_solves.md)).
+
+The gain is largest on GPUs with few fp64 units. On a GB10, for the elasticity cantilever and a gyroid lattice cell (HEX8, clamped at one end, traction at the other):
+
+| Problem | DOF | fp64 factorization + solve | fp32 factorization + fp64 refinement | Corrections | Factors |
+|---|---|---|---|---|---|
+| Cantilever | 0.5 M | 11.2 s | 2.5 s | 4 | 6.4 → 3.2 GB |
+| Cantilever | 1.0 M | 35.6 s | 7.6 s | 5 | 16.6 → 8.3 GB |
+| Cantilever | 2.0 M | out of memory | 21.6 s | 5 | 21.4 GB |
+| Gyroid lattice, ρ_min = 1e-6 | 1.0 M | 52.9 s | 8.2 s | 4 | 20.4 → 10.2 GB |
+
+Both columns reach a relative residual of 1e-10 or below. Through `create_solver`, which also assembles the matrix and repeats the symbolic analysis on every call, the 0.5 M cantilever takes 11.3 s in fp64 and 4.2 s in fp32. On a GPU with full fp64 throughput the speed gain is smaller, and the memory saving remains.
+
+:::caution Ill-conditioned matrices
+Each correction reduces the error by about `eps_fp32 × cond(A)` (eps_fp32 ≈ 6e-8). Elasticity matrices, including lattices with a void floor of 1e-6, need 3 to 5 corrections. A matrix whose condition number approaches 1e7 refines slowly or not at all: the solve then stops at `refine_maxiter` and FEAX logs a warning with the residual reached. Use `"float64"` for such a matrix.
+:::
+
 ### Krylov Solvers
 
 ```python

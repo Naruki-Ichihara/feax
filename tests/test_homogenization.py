@@ -139,3 +139,25 @@ def test_homogenization_rejects_bad_dim():
     bc = fe.DirichletBCConfig([]).create_bc(problem)
     with pytest.raises(ValueError):
         flat.solver.create_homogenization_solver(problem, bc, None, cell.mesh, dim=4)
+
+
+@pytest.mark.skipif(not fe.solvers.options.has_cudss(), reason="needs cuDSS")
+def test_direct_float32_factor_matches_float64():
+    """DirectSolverOptions with CUDSSOptions(factor_precision="float32"): one fp32
+    factorization for every case and the adjoint, refined in fp64 -- the same
+    C_hom and the same design gradient as the fp64 factorization."""
+    import jax
+    cell, mesh, problem, P, bc = _setup()
+    rng = onp.random.default_rng(0)
+    E_cells = jnp.asarray(E0 * (0.5 + rng.random(problem.num_cells)))
+    nu_cells = fe.TracedParams.create_cell_var(problem, NU)
+    out = {}
+    for prec in ("float64", "float32"):
+        opts = fe.DirectSolverOptions(cudss_options=fe.CUDSSOptions(factor_precision=prec))
+        solve = flat.solver.create_homogenization_solver(problem, bc, P, mesh,
+                                                         solver_options=opts, dim=3)
+        C = lambda E: solve(fe.TracedParams(volume_vars=(E, nu_cells))).C_hom
+        out[prec] = (onp.asarray(C(E_cells)), onp.asarray(jax.grad(lambda E: C(E)[0, 0])(E_cells)))
+    (C64, g64), (C32, g32) = out["float64"], out["float32"]
+    assert onp.abs(C32 - C64).max() < 1e-8 * onp.abs(C64).max()
+    assert onp.abs(g32 - g64).max() < 1e-7 * onp.abs(g64).max()

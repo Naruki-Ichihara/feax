@@ -24,6 +24,26 @@ Notes on the mapping
   signature compatibility and ignored here.
 * ``CuDSSSolver`` is an ``equinox`` module with static pattern fields and a
   ``__call__(b, csr_values) -&gt; (x, aux)`` returning a 2-tuple.
+* ``precision=&quot;float32&quot;`` (``CUDSSOptions(factor_precision=&quot;float32&quot;)``):
+  cuDSS factorizes an fp32 copy of the fp64 matrix, and ``solve_with`` refines
+  the solution in fp64 (``x += M(b - A x)``, ``M`` the fp32 solve) until the
+  relative residual is below ``refine_tol``. The token is then a
+  :class:``0; ``refactorize`` / ``release`` / ``solve_with`` accept
+  it like a plain token.
+
+## MixedToken Objects
+
+```python
+class MixedToken(eqx.Module)
+```
+
+An fp32 cuDSS factorization of an fp64 matrix, solved with fp64 refinement.
+
+``inner`` is the fp32 factor token; ``values`` / ``offsets`` / ``columns``
+are the fp64 matrix, used for the residuals of the refinement (and, in
+``jax.grad``, for the derivative of the solve with respect to them), as
+cuDSS reads them: with ``mview_id`` 1 or 2 (upper / lower) of a symmetric
+``mtype_id`` only one triangle is stored.
 
 #### factorize
 
@@ -35,11 +55,18 @@ def factorize(csr_values,
               device_id: int = 0,
               mtype_id=1,
               mview_id=1,
-              devices=None)
+              devices=None,
+              precision: str = "float64",
+              refine_tol: float = 1e-10,
+              refine_maxiter: int = 30)
 ```
 
 Analyze + numerically factorize a CSR matrix, returning a solve-ready token.
 ``devices``: GPU ordinals for cuDSS multi-GPU (MG) mode, or None.
+
+``precision=&quot;float32&quot;`` factorizes an fp32 copy of fp64 values and returns a
+:class:`MixedToken`, whose ``solve_with`` refines in fp64 to ``refine_tol``
+(relative residual) within ``refine_maxiter`` corrections.
 
 #### refactorize
 
@@ -52,6 +79,14 @@ pattern, keeping its symbolic analysis (reordering) and its memory.
 
 The returned token replaces ``token`` (feax-cudss renames the entry; using
 the old token afterwards re-factorizes it from scratch).
+
+#### release
+
+```python
+def release(token) -> bool
+```
+
+Free the cuDSS entry of ``token`` (plain or :class:`MixedToken`).
 
 #### solve\_with
 
