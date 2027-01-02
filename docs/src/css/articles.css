@@ -290,3 +290,23 @@ html.blog-list-page article footer.row > .col--3 { max-width: none; flex: 1; tex
   max-width: 700px;
   margin: 0 auto;
 }
+
+/* GB10 article: the scroll-morph line drawing (GB10Art); on a light card in dark mode, like plots */
+/* the stage is tall only once the script runs (data-live); the figure sticks near the middle */
+.fx-gb10-stage[data-live] {
+  height: 240vh;
+}
+.fx-gb10-sticky {
+  position: sticky;
+  top: 22vh;
+}
+.fx-gb10-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+html[data-theme='dark'] .fx-gb10-art {
+  background: #f4f2ee;
+  border-radius: 6px;
+  padding: 0.6rem;
+}

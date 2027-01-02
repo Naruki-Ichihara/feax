@@ -276,6 +276,15 @@ function Ship() {
  *  Each panel is a square photo with a short heading laid over it; the details sit below. */
 const ARTICLES: {to: string; image: string; heading: string; title: string; summary: string; date: string}[] = [
   {
+    to: '/articles/fp32-on-gb10',
+    image: '/img/articles/gb10_card.webp',
+    heading: 'DGX Spark',
+    title: 'FP64 answers at FP32 speed: large FE models on a desktop AI machine',
+    summary: 'Factorize in FP32, refine in FP64: a 1.5 M DOF direct solve on a GB10 '
+      + 'in 14 s instead of 76 s, at the same accuracy and half the memory.',
+    date: 'January 1, 2027',
+  },
+  {
     to: '/articles/tesseract',
     image: '/img/articles/tesseract_card.webp',
     heading: 'Tesseract',

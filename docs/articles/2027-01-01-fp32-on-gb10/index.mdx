@@ -1,0 +1,160 @@
+---
+slug: fp32-on-gb10
+title: "FP64 answers at FP32 speed: large FE models on a desktop AI machine"
+authors: [ichihara]
+tags: [cudss]
+image: /img/articles/gb10_card.webp
+description: Desktop machines built for LLMs pair weak FP64 with large unified memory. FEAX 1.2.1 factorizes in FP32 and refines in FP64, so a 1.5 M DOF direct solve on a GB10 takes 14 s instead of 76 s, with the same accuracy.
+---
+
+import Figure from '@site/src/components/Figure';
+import GB10Art from '@site/src/components/GB10Art';
+
+A new class of desktop machine is built around large language models. NVIDIA's DGX
+Spark puts a GB10 chip with 128 GB of memory on a desk, and RTX Spark PCs built on the N1X
+chip bring the same design to desktops and laptops. They are made to run and fine-tune
+models locally, so they are strong where LLMs need it: low-precision arithmetic and a
+lot of memory. Double precision, which finite element analysis relies on, gets little
+silicon.
+
+FEAX 1.2.1 adds an option that turns this balance to FE's advantage: the sparse direct
+solver factorizes in single precision and corrects the answer in double precision. The
+result is as accurate as a double-precision solve, and on a GB10 it arrives four to six
+times sooner.
+
+{/* truncate */}
+
+<figure className="fx-figure">
+  <GB10Art label="One chip, drawn in thin lines, that turns into a small desktop computer and an open laptop as the page scrolls">
+    <figcaption>One kind of chip, with a large unified memory and little FP64 hardware, and the two machines built around it for LLMs: a desktop box and a laptop.</figcaption>
+  </GB10Art>
+</figure>
+
+## FP64 is not what these machines are built for
+
+NVIDIA's GB10 white paper lists the precisions of its CUDA cores as FP16 and FP32, and
+those of its Tensor Cores as FP4, FP8, FP16 and BF16; FP64 is not among them, and no
+FP64 throughput is given[^gb10]. The RTX Spark specifications quote AI performance in
+petaflops and give no FP64 figure either[^rtxspark]. FP64 still works, on a narrow path: a
+microbenchmark study measured it at 1/64 of the FP32 rate on GB10[^cnc], and on NVIDIA's
+developer forum, a reply to a question on DGX Spark FP64 performance states that no FP64
+metrics have been claimed and that FP64 should not be a target use case for the
+machine[^forum].
+
+A dense matrix multiply shows the gap from JAX on a DGX Spark:
+
+<Figure src="/img/articles/gb10_flops.png" alt="Horizontal bar chart of dense matrix multiply throughput on GB10: FP64 0.49 TFLOP/s, FP32 18.7 TFLOP/s, 38 times FP64" plot>
+
+Dense matrix multiply on a DGX Spark (JAX, n = 8192, full FP32 precision, no TF32):
+0.49 TFLOP/s in FP64, 18.7 TFLOP/s in FP32. Sizes from 1024 to 8192 give the same picture.
+
+</Figure>
+
+A sparse direct solve spends most of its time in dense kernels like this one, on the
+blocks of the factor. In FP64 it runs on the narrow path.
+
+## Memory is what they have
+
+The same machines are generous with memory. An LLM with tens of billions of parameters
+needs tens of gigabytes to hold its weights, so the GB10 and the larger N1X
+configurations share 128 GB of LPDDR5x between the CPU and the GPU[^gb10] [^rtxspark]. There
+is no separate GPU memory to fill: the GPU can use almost all of it.
+
+That suits direct solvers. The factor of a 3D stiffness matrix grows much faster than
+the matrix: for the cantilever below, it is 17 GB at 1 M degrees of freedom and 29 GB at
+1.5 M in FP64. A desktop GPU with 16 or 24 GB of its own memory runs out at about this size; a
+GB10 has room for several times more. What it lacks is the FP64 speed to compute it quickly.
+
+## Factorize in FP32, correct in FP64
+
+The option is one line in the solver settings:
+
+```python
+solver = fe.create_solver(problem, bc,
+    solver_options=fe.DirectSolverOptions(
+        cudss_options=fe.CUDSSOptions(factor_precision="float32")),
+    linear=True, traced_params=traced_params)
+```
+
+FEAX then hands cuDSS an FP32 copy of the FP64 stiffness matrix. The factorization, which
+is where the time goes, runs at FP32 speed and stores a factor half the size. The FP32
+solve alone is accurate to only a few digits, so FEAX refines it: it computes the
+residual of the current solution with the FP64 matrix, solves for a correction with the
+FP32 factor, adds it, and repeats until the relative residual is below `refine_tol`
+(1e-10 by default):
+
+```text
+x = M b,   then   x ← x + M (b − A x)   until   ‖b − A x‖ ≤ refine_tol ‖b‖
+M: the FP32 cuDSS solve      A x: an FP64 sparse matrix–vector product
+```
+
+Each correction costs one triangular solve with the FP32 factor and one FP64 sparse
+matrix–vector product, both cheap next to the factorization. The matrix, the load, the
+solution and the gradients stay FP64; `jax.grad` through the solver differentiates the
+FP64 system.
+
+<Figure src="/img/articles/gb10_refinement.png" alt="Relative error against the number of FP64 correction steps for a 1.5 million DOF cantilever: it starts near 0.2 with the FP32 factor alone, falls steadily, and reaches the level of the FP64 direct solve, about 1e-10, after 9 steps, where the refinement stops" plot width={560}>
+
+Relative residual ‖b − Ax‖/‖b‖ of the 1.5 M DOF cantilever after each FP64 correction.
+The FP32 factor alone leaves an error of about 0.2; nine corrections bring it to the level
+of the FP64 direct solve (dashed line).
+
+</Figure>
+
+## Timings on a DGX Spark
+
+The test case is a cantilever of HEX8 elements, 8 × 2 × 2, clamped at one end and bent by
+a traction on the other, solved from 0.12 M to 1.5 M degrees of freedom. Each point runs
+in its own process; the time covers the factorization and the solve, including the
+refinement, measured after a warm-up run.
+
+<Figure src="/img/articles/gb10_time_memory.png" alt="Two line charts against degrees of freedom from 0.12 to 1.5 million. a: solve time, FP64 rising to 76 seconds, FP32 with FP64 refinement rising to 14 seconds. b: factor size, FP64 rising to 29 GB, FP32 to 14 GB" plot wide>
+
+**a**, Factorization and solve time. **b**, Size of the factor. Both versions reach a
+relative residual of 2e-10 or below.
+
+</Figure>
+
+| DOF | FP64 factor | FP32 factor + FP64 refinement | Speed-up | Factor size |
+|---|---|---|---|---|
+| 0.12 M | 1.0 s | 0.8 s | 1.2× | 0.9 → 0.4 GB |
+| 0.25 M | 3.1 s | 1.2 s | 2.6× | 2.5 → 1.2 GB |
+| 0.5 M | 10.0 s | 4.1 s | 2.4× | 6.4 → 3.2 GB |
+| 1.0 M | 35.5 s | 7.5 s | 4.7× | 16.6 → 8.3 GB |
+| 1.5 M | 76.1 s | 13.6 s | 5.6× | 28.9 → 14.5 GB |
+
+The gain grows with the model, because the factorization takes a growing share of the
+time. It stays below the 38× of the dense multiply: parts of a sparse factorization are
+limited by memory bandwidth rather than arithmetic, and the corrections add a little
+work. Memory halves at every size. In an earlier benchmark with an axial load, the FP64
+factor of a 2 M DOF cantilever no longer fit in memory, while the FP32 factorization
+solved it in 21.6 s with a 21 GB factor (see
+[the solver guide](/getting-started/solver#single-precision-factorization-factor_precision)).
+
+## When to keep FP64
+
+Each correction shrinks the error by about `eps_fp32 × cond(A)`, where eps_fp32 ≈ 6e-8.
+Elasticity matrices, lattices with a soft void phase included, converge in 4 to 10
+corrections; the slender cantilever in bending above is at the slow end. A matrix whose
+condition number approaches 1e7 refines slowly or not at all. FEAX then stops after
+`refine_maxiter` corrections (30 by default) and logs a warning with the residual it
+reached. For such a matrix, keep the default `factor_precision="float64"`.
+
+On a data-center GPU with full FP64 throughput, the speed-up is smaller, but the factor
+still takes half the memory.
+
+## Try it
+
+The option needs FEAX 1.2.1 and works wherever the direct solver takes `CUDSSOptions`:
+linear and Newton solves, `reuse_factorization=True`, `jax.vmap`, multiple GPUs,
+homogenization and linear buckling. [The solver guide](/getting-started/solver#single-precision-factorization-factor_precision)
+lists every entry point. The
+measurements and figures of this article are reproduced by
+[`docs/figures/gb10_fp32_bench.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/gb10_fp32_bench.py)
+and
+[`docs/figures/gb10_fp32.py`](https://github.com/Naruki-Ichihara/feax/blob/main/docs/figures/gb10_fp32.py).
+
+[^gb10]: NVIDIA, [GB10 Superchip white paper](https://www.nvidia.com/content/dam/en-zz/Solutions/dgx-spark/nvidia-gb10-superchip-whitepaper.pdf).
+[^rtxspark]: NVIDIA, [RTX Spark specifications](https://www.nvidia.com/en-us/products/rtx-spark/specifications/).
+[^cnc]: Chips and Cheese, [Analyzing NVIDIA GB10's GPU](https://chipsandcheese.com/p/analyzing-nvidia-gb10s-gpu).
+[^forum]: NVIDIA Developer Forums, [DGX Spark FP64 performance](https://forums.developer.nvidia.com/t/dgx-spark-fp64-performance/346607).
